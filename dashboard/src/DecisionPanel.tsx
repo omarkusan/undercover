@@ -105,6 +105,16 @@ function Payment({
   );
 }
 
+function noDecision(claim: Claim): string {
+  if (claim.status === "in_progress")
+    return "The agent is working on this claim.";
+  if (claim.status === "left_for_handler")
+    return `The agent couldn't finish this claim in ${String(claim.attempts)} attempts, so it's left for a handler. Its steps say what went wrong.`;
+  if (claim.attempts > 0)
+    return "The agent's last attempt on this claim failed, so it's back in the queue for another try.";
+  return "The agent hasn't worked on this claim yet.";
+}
+
 export function DecisionPanel({
   claim,
   onSignedOff,
@@ -113,11 +123,7 @@ export function DecisionPanel({
     <section className="panel" aria-labelledby="decision">
       <h2 id="decision">The agent's decision</h2>
       {claim.decision === null ? (
-        <p className="muted">
-          {claim.status === "in_progress"
-            ? "The agent is working on this claim."
-            : "The agent hasn't worked on this claim yet."}
-        </p>
+        <p className="muted">{noDecision(claim)}</p>
       ) : (
         <>
           <dl className="facts">

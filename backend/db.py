@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS claims (
     claim_id TEXT PRIMARY KEY,
     record TEXT NOT NULL,
     status TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
     thread_id TEXT,
     decision TEXT,
     payout REAL,

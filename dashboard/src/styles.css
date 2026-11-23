@@ -182,9 +182,14 @@ main {
   color: var(--midnight);
 }
 
+.status-left_for_handler {
+  background: var(--raspberry);
+  color: #ffffff;
+}
+
 .tiles {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 16px;
   margin: 0;
   padding: 0;
@@ -406,6 +411,14 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
+.steps p.problem {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--raspberry);
+  color: #ffffff;
+  font-weight: 500;
+}
+
 .steps p.mono,
 .steps summary {
   font-size: 0.82rem;
@@ -458,6 +471,12 @@ pre.instructions {
 @media (max-width: 900px) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1000px) {
+  .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

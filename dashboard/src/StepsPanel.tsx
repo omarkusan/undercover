@@ -8,6 +8,7 @@ const kindLabels: Record<Step["kind"], string> = {
   tool_result: "Result",
   reading: "Read",
   message: "Agent",
+  problem: "Problem",
 };
 
 function Reading({ text }: Readonly<{ text: string }>) {
@@ -22,6 +23,8 @@ function Reading({ text }: Readonly<{ text: string }>) {
 
 function StepText({ step }: Readonly<{ step: Step }>) {
   if (step.kind === "message") return <p className="prose">{step.text}</p>;
+  if (step.kind === "problem")
+    return <p className="prose problem">{step.text}</p>;
   if (step.kind === "reading") return <Reading text={step.text} />;
   if (step.text.length <= FOLD_AFTER)
     return <p className="mono">{step.text}</p>;

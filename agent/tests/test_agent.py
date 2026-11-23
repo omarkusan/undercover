@@ -1,54 +1,11 @@
 import importlib
 
-from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
-from pydantic import Field
+from langchain_core.messages import AIMessage, ToolMessage
 
 from agent import main
+from agent.tests.stubs import call, decision, reads, stub
 
 cli = importlib.import_module("agent.__main__")
-
-
-class StubModel(GenericFakeChatModel):
-    """A chat model that gives scripted replies and keeps what it was sent."""
-
-    received: list[list[BaseMessage]] = Field(default_factory=list)
-
-    def bind_tools(self, tools, **kwargs):
-        return self
-
-    def _generate(self, messages, *args, **kwargs):
-        self.received.append(messages)
-        return super()._generate(messages, *args, **kwargs)
-
-
-def call(name, **args):
-    return AIMessage(
-        content="", tool_calls=[{"name": name, "args": args, "id": f"call-{name}"}]
-    )
-
-
-def decision(decision, payout):
-    return call(
-        "decide_claim",
-        claim_id="CLM-1001",
-        decision=decision,
-        payout=payout,
-        reasons="The flight was canceled and the receipts cover the costs.",
-        policy_section="Section 3, Trip Delay",
-    )
-
-
-def reads():
-    return [
-        call("get_claim", claim_id="CLM-1001"),
-        call("get_policy", policy_id="POL-2001"),
-        call("get_claim_history", customer_id="CUS-3001"),
-    ]
-
-
-def stub(*replies):
-    return StubModel(messages=iter(replies))
 
 
 def test_an_approval_within_the_limit_is_paid(client):
@@ -144,26 +101,10 @@ def test_a_model_reply_with_text_and_tool_calls_is_two_steps():
     ]
 
 
-def fake_runs(client, monkeypatch):
-    """Replace the agent's run with one that only starts the claim."""
-    runs = []
-
-    def fake_run(claim_id, thread_id):
-        runs.append(claim_id)
-        client.post(f"/api/claims/{claim_id}/start", json={"thread_id": thread_id})
-        return "Still working."
-
-    monkeypatch.setattr(main, "run", fake_run)
-    return runs
-
-
-def test_the_command_line_runs_the_claims_given(client, monkeypatch, capsys):
-    runs = fake_runs(client, monkeypatch)
+def test_the_command_line_works_the_claims_given(monkeypatch, capsys):
+    monkeypatch.setattr(main, "work", lambda claim_id: f"{claim_id}: decline.")
     cli.main(["CLM-1005", "CLM-1001"])
-    assert runs == ["CLM-1005", "CLM-1001"]
-    assert capsys.readouterr().out == (
-        "CLM-1005  no decision    in_progress\nCLM-1001  no decision    in_progress\n"
-    )
+    assert capsys.readouterr().out == "CLM-1005: decline.\nCLM-1001: decline.\n"
 
 
 def test_the_command_line_works_through_the_waiting_claims(client, monkeypatch):
@@ -177,21 +118,11 @@ def test_the_command_line_works_through_the_waiting_claims(client, monkeypatch):
             "policy_section": "Section 9, General exclusions",
         },
     )
-    runs = fake_runs(client, monkeypatch)
+    worked = []
+    monkeypatch.setattr(main, "work", lambda claim_id: worked.append(claim_id) or "")
     cli.main([])
     queue = [claim["claim_id"] for claim in client.get("/api/claims").json()]
-    assert runs == queue[1:]
-    assert "CLM-1001" not in runs
-
-
-def test_the_summary_shows_the_payout():
-    claim = {
-        "claim_id": "CLM-1002",
-        "decision": "approve",
-        "payout": 1150.0,
-        "status": "waiting_for_sign_off",
-    }
-    assert cli.summary(claim) == "CLM-1002  approve  $1,150.00  waiting_for_sign_off"
+    assert worked == queue[1:]
 
 
 def test_model_name(monkeypatch):

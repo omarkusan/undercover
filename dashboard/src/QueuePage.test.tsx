@@ -37,6 +37,7 @@ it("counts the claims in each state", async () => {
     "0 In progress",
     "1 Waiting for sign-off",
     "0 Decided",
+    "0 Left for a handler",
   ]);
 });
 

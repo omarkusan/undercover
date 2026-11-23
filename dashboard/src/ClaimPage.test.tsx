@@ -6,7 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Claim } from "./api";
+import type { Claim, Step } from "./api";
 import { ClaimPage } from "./ClaimPage";
 import { claimRoutes, fullClaim, readingStep, steps, stubApi } from "./testing";
 
@@ -143,6 +143,7 @@ it("shows a claim the agent hasn't worked on", async () => {
   const waiting: Claim = {
     ...fullClaim,
     status: "waiting",
+    attempts: 0,
     decision: null,
     payout: null,
     reasons: null,
@@ -209,6 +210,48 @@ it("says when an approved claim isn't paid yet", async () => {
   stubApi(claimRoutes({ ...fullClaim, status: "decided", payout: 420 }, steps));
   render(<ClaimPage claimId="CLM-1002" />);
   expect(await screen.findByText("Not paid yet.")).toBeDefined();
+});
+
+it("shows a claim the agent couldn't finish, and what went wrong", async () => {
+  const undecided = { decision: null, payout: null, reasons: null };
+  const problem: Step = {
+    step_id: 4,
+    thread_id: "thread-2",
+    kind: "problem",
+    text: "TimeoutError: too slow. Left for a handler after 2 attempts.",
+    created_at: "2026-11-15T18:01:00+00:00",
+  };
+  stubApi(
+    claimRoutes(
+      { ...fullClaim, ...undecided, status: "left_for_handler", attempts: 2 },
+      [...steps, problem],
+    ),
+  );
+  render(<ClaimPage claimId="CLM-1002" />);
+  expect(
+    await screen.findByText(
+      "The agent couldn't finish this claim in 2 attempts, so it's left for a handler. Its steps say what went wrong.",
+    ),
+  ).toBeDefined();
+  expect(section("Overview").getByText("Left for a handler")).toBeDefined();
+  const step = within(section("The agent's steps").getAllByRole("listitem")[3]);
+  expect(step.getByText("Problem")).toBeDefined();
+  expect(step.getByText(problem.text).className).toContain("problem");
+});
+
+it("shows a claim back in the queue after a failed attempt", async () => {
+  stubApi(
+    claimRoutes(
+      { ...fullClaim, status: "waiting", decision: null, payout: null },
+      steps,
+    ),
+  );
+  render(<ClaimPage claimId="CLM-1002" />);
+  expect(
+    await screen.findByText(
+      "The agent's last attempt on this claim failed, so it's back in the queue for another try.",
+    ),
+  ).toBeDefined();
 });
 
 it("says so when the claim can't be loaded", async () => {

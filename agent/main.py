@@ -2,11 +2,18 @@
 
 import json
 import os
-from typing import Literal
+from typing import Any, Literal
+from uuid import uuid4
 
 import httpx
 from dotenv import load_dotenv
 from langchain.agents import create_agent
+from langchain.agents.middleware import (
+    AgentMiddleware,
+    ModelCallLimitMiddleware,
+    ModelRetryMiddleware,
+    ToolRetryMiddleware,
+)
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import tool
@@ -18,6 +25,9 @@ load_dotenv(override=True)
 BACKEND_URL = "http://localhost:8000"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
+MODEL_TIMEOUT = 60
+RETRY_DELAY = 2.0
+MAX_MODEL_CALLS = 30
 
 
 def backend() -> httpx.Client:
@@ -107,7 +117,25 @@ def model() -> ChatOpenAI:
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
         reasoning_effort=None if name else "low",
+        timeout=MODEL_TIMEOUT,
+        max_retries=0,
     )
+
+
+def retry_model() -> ModelRetryMiddleware:
+    """Try a failed model call again up to 3 times, then raise the error."""
+    return ModelRetryMiddleware(
+        max_retries=3, initial_delay=RETRY_DELAY, on_failure="error"
+    )
+
+
+def middleware() -> list[AgentMiddleware[Any, Any, Any]]:
+    """The claim agent's harness: retries, and a limit on model calls."""
+    return [
+        retry_model(),
+        ToolRetryMiddleware(max_retries=2, initial_delay=RETRY_DELAY),
+        ModelCallLimitMiddleware(run_limit=MAX_MODEL_CALLS, exit_behavior="end"),
+    ]
 
 
 def describe(message: BaseMessage) -> list[tuple[str, str]]:
@@ -143,14 +171,65 @@ def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
         client.post(
             f"/api/claims/{claim_id}/start", json={"thread_id": thread_id}
         ).raise_for_status()
-        agent = create_agent(llm or model(), tools=TOOLS, system_prompt=system_prompt)
+        agent = create_agent(
+            llm or model(),
+            tools=TOOLS,
+            system_prompt=system_prompt,
+            middleware=middleware(),
+        )
         for update in agent.stream(
             {"messages": [{"role": "user", "content": f"Decide claim {claim_id}."}]},
             config={"configurable": {"thread_id": thread_id}},
             stream_mode="updates",
         ):
             for node in update.values():
-                for message in node["messages"]:
+                for message in (node or {}).get("messages", []):
                     report(client, claim_id, thread_id, message)
                     reply = message.text
     return reply
+
+
+def money(amount: float) -> str:
+    return f"${amount:,.2f}"
+
+
+def outcome(claim: dict[str, Any], problem: str) -> str:
+    """One line on how a claim ended, from the backend's record of it."""
+    claim_id = claim["claim_id"]
+    if claim["status"] == "waiting":
+        return f"{claim_id} failed: {problem} Back in the queue for another try."
+    if claim["status"] == "left_for_handler":
+        return (
+            f"{claim_id} failed: {problem} "
+            f"Left for a handler after {claim['attempts']} attempts."
+        )
+    line = f"{claim_id}: {claim['decision']}, payout {money(claim['payout'])}"
+    if claim["decision"] != "approve":
+        return f"{line}."
+    if claim["paid_amount"] is not None:
+        return f"{line}, paid."
+    if claim["status"] == "waiting_for_sign_off":
+        return f"{line}, waiting for a handler's sign-off."
+    return f"{line}, not paid."
+
+
+def work(claim_id: str, llm: BaseChatModel | None = None) -> str:
+    """Work one claim with a fresh claim agent, and release it if the agent fails."""
+    thread_id = str(uuid4())
+    problem = "The claim agent finished without deciding the claim."
+    try:
+        run(claim_id, thread_id, llm)
+    except Exception as error:  # one bad claim must never stop the run
+        problem = f"{type(error).__name__}: {error}"
+    with backend() as client:
+        claim = client.get(f"/api/claims/{claim_id}").raise_for_status().json()
+        if claim["status"] == "in_progress":
+            claim = (
+                client.post(
+                    f"/api/claims/{claim_id}/release",
+                    json={"thread_id": thread_id, "problem": problem},
+                )
+                .raise_for_status()
+                .json()
+            )
+    return outcome(claim, problem.rstrip(".") + ".")

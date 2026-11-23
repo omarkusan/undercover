@@ -1,5 +1,9 @@
 export type ClaimStatus =
-  "waiting" | "in_progress" | "waiting_for_sign_off" | "decided";
+  | "waiting"
+  | "in_progress"
+  | "waiting_for_sign_off"
+  | "decided"
+  | "left_for_handler";
 export type Decision = "approve" | "decline" | "refer";
 
 export interface ClaimSummary {
@@ -35,6 +39,7 @@ export interface Claim extends ClaimSummary {
   story: string;
   items: ClaimItem[];
   documents: ClaimDocument[];
+  attempts: number;
   thread_id: string | null;
   reasons: string | null;
   policy_section: string | null;
@@ -77,7 +82,7 @@ export interface Handler {
 export interface Step {
   step_id: number;
   thread_id: string;
-  kind: "tool_call" | "tool_result" | "reading" | "message";
+  kind: "tool_call" | "tool_result" | "reading" | "message" | "problem";
   text: string;
   created_at: string;
 }

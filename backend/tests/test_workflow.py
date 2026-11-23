@@ -213,3 +213,72 @@ def test_the_queue_shows_the_decision(client):
     assert first["status"] == "waiting_for_sign_off"
     assert first["decision"] == "approve"
     assert first["payout"] == 1250.0
+
+
+def release(client, claim_id="CLM-1001", problem="TimeoutError: too slow"):
+    return client.post(
+        f"/api/claims/{claim_id}/release",
+        json={"thread_id": "thread-1", "problem": problem},
+    )
+
+
+def test_start_counts_the_attempts(client):
+    assert client.get("/api/claims/CLM-1001").json()["attempts"] == 0
+    start(client)
+    assert start(client).json()["attempts"] == 2
+
+
+def test_a_claim_released_after_one_attempt_goes_back_in_the_queue(client):
+    start(client)
+    claim = release(client).json()
+    assert claim["status"] == "waiting"
+    [step] = client.get("/api/claims/CLM-1001/steps").json()
+    assert step["kind"] == "problem"
+    assert step["thread_id"] == "thread-1"
+    assert step["text"] == "TimeoutError: too slow. Back in the queue for another try."
+
+
+def test_a_claim_released_after_two_attempts_is_left_for_a_handler(client):
+    start(client)
+    release(client)
+    start(client)
+    claim = release(client, problem="The claim agent stopped.").json()
+    assert claim["status"] == "left_for_handler"
+    assert claim["attempts"] == 2
+    steps = client.get("/api/claims/CLM-1001/steps").json()
+    assert [step["kind"] for step in steps] == ["problem", "problem"]
+    assert steps[1]["text"] == (
+        "The claim agent stopped. Left for a handler after 2 attempts."
+    )
+
+
+def test_only_a_claim_in_progress_can_be_released(client):
+    response = release(client)
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "CLM-1001 is waiting, so there is nothing to release"
+    )
+    start(client)
+    decide(client)
+    assert release(client).status_code == 409
+    claim = client.get("/api/claims/CLM-1001").json()
+    assert claim["status"] == "decided"
+    assert client.get("/api/claims/CLM-1001/steps").json() == []
+
+
+def test_a_claim_left_for_a_handler_can_be_run_again_by_its_id(client):
+    for _ in range(2):
+        start(client)
+        release(client)
+    claim = start(client, thread_id="thread-3").json()
+    assert claim["status"] == "in_progress"
+    assert claim["attempts"] == 3
+    assert release(client).json()["status"] == "left_for_handler"
+
+
+def test_an_agent_cannot_add_a_problem_step(client):
+    response = client.post(
+        "/api/claims/CLM-1001/steps",
+        json={"thread_id": "thread-1", "kind": "problem", "text": "Made up."},
+    )
+    assert response.status_code == 422

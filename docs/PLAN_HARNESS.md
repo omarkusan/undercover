@@ -150,22 +150,22 @@ The database gains a column and a table, so after this build the dev database is
 
 **Success criteria**
 
-- [ ] `uv run pytest backend` passes, with tests that:
-  - [ ] `start_claim` counts attempts
-  - [ ] releasing after the first attempt moves the claim to waiting with a problem step, and releasing after the second moves it to left for a handler
-  - [ ] releasing a claim that isn't in progress returns 409 and changes nothing
-  - [ ] starting a decided claim still returns 409, and starting a claim left for a handler moves it to in progress
-- [ ] `uv run pytest agent` passes on stub models, with retry delays set to zero so the tests run fast:
-  - [ ] A model that errors once and then carries on decides the claim in one attempt.
-  - [ ] A model that keeps erroring leaves the claim waiting, with a problem step naming the error, and `work` reports it back in the queue.
-  - [ ] Two such runs leave the claim left for a handler, with two problem steps, and `work` says so.
-  - [ ] A claim agent that finishes without deciding is released the same way.
-  - [ ] A claim agent stuck calling `get_claim` stops at 30 model calls, and the claim is released.
-  - [ ] A tool call that raises once is tried again, and the claim is decided.
-  - [ ] A claim agent that approves $420.00 and then fails before paying leaves the claim decided and unpaid. It is not released, a second `work` on it can't decide it again, and the line says "not paid".
-- [ ] Against the dev backend with curl: start CLM-1004 and release it, then start and release it again. The claim shows `left_for_handler` with `attempts` 2, and its steps include two problem steps. Then `npm run reset`.
-- [ ] Vitest passes for the fifth state and problem steps. `e2e/queue.spec.ts` checks that the five tiles add up to 25.
-- [ ] `npm run check` passes.
+- [x] `uv run pytest backend` passes, with tests that:
+  - [x] `start_claim` counts attempts
+  - [x] releasing after the first attempt moves the claim to waiting with a problem step, and releasing after the second moves it to left for a handler
+  - [x] releasing a claim that isn't in progress returns 409 and changes nothing
+  - [x] starting a decided claim still returns 409, and starting a claim left for a handler moves it to in progress
+- [x] `uv run pytest agent` passes on stub models, with retry delays set to zero so the tests run fast:
+  - [x] A model that errors once and then carries on decides the claim in one attempt.
+  - [x] A model that keeps erroring leaves the claim waiting, with a problem step naming the error, and `work` reports it back in the queue.
+  - [x] Two such runs leave the claim left for a handler, with two problem steps, and `work` says so.
+  - [x] A claim agent that finishes without deciding is released the same way.
+  - [x] A claim agent stuck calling `get_claim` stops at 30 model calls, and the claim is released.
+  - [x] A tool call that raises once is tried again, and the claim is decided.
+  - [x] A claim agent that approves $420.00 and then fails before paying leaves the claim decided and unpaid. It is not released, a second `work` on it can't decide it again, and the line says "not paid".
+- [x] Against the dev backend with curl: start CLM-1004 and release it, then start and release it again. The claim shows `left_for_handler` with `attempts` 2, and its steps include two problem steps. Then `npm run reset`.
+- [x] Vitest passes for the fifth state and problem steps. `e2e/queue.spec.ts` checks that the five tiles add up to 25.
+- [x] `npm run check` passes.
 
 ## Phase 3: One run works the queue
 

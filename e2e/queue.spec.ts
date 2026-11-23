@@ -12,6 +12,8 @@ test("the queue lists every claim with where it stands", async ({ page }) => {
   const tiles = page
     .getByRole("list", { name: "Claims by state" })
     .getByRole("listitem");
+  await expect(tiles).toHaveCount(5);
+  await expect(tiles.nth(4)).toContainText("Left for a handler");
   const counts = (await tiles.allTextContents()).map((tile) =>
     Number(tile.split(" ")[0]),
   );

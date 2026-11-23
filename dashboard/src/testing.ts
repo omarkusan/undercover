@@ -70,6 +70,7 @@ export const fullClaim: Claim = {
       content: "One checked bag, tag NW 771204, not delivered.",
     },
   ],
+  attempts: 1,
   thread_id: "thread-1",
   reasons: "The bag was lost by the carrier. The items are within the limits.",
   policy_section: "Section 5, Baggage and Personal Effects",

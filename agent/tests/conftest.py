@@ -6,6 +6,12 @@ from backend import db
 from backend.main import app
 
 
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    """Retry at once, so tests of failures run fast."""
+    monkeypatch.setattr(main, "RETRY_DELAY", 0)
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     """The backend with its own freshly seeded database, which the agent calls."""

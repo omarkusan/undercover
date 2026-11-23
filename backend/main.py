@@ -17,11 +17,13 @@ Database = Annotated[sqlite3.Connection, Depends(db.database)]
 APPROVAL_LIMIT: float = db.read("company.json")["payout_approval_limit"]
 INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
 AGENT_PARTS = [("claim", "Working a claim")]
+MAX_ATTEMPTS = 2
 STATES = {
     "waiting": "waiting",
     "in_progress": "in progress",
     "waiting_for_sign_off": "waiting for sign-off",
     "decided": "decided",
+    "left_for_handler": "left for a handler",
 }
 
 SUMMARY = (
@@ -82,6 +84,20 @@ def money(amount: float) -> str:
     return f"${amount:,.2f}"
 
 
+def record_step(
+    connection: sqlite3.Connection, claim_id: str, thread_id: str, kind: str, text: str
+) -> dict[str, Any]:
+    cursor = connection.execute(
+        "INSERT INTO steps (claim_id, thread_id, kind, text, created_at)"
+        " VALUES (?, ?, ?, ?, ?)",
+        (claim_id, thread_id, kind, text, now()),
+    )
+    row = connection.execute(
+        "SELECT * FROM steps WHERE step_id = ?", (cursor.lastrowid,)
+    ).fetchone()
+    return dict(row)
+
+
 def record_payment(connection: sqlite3.Connection, claim_id: str, amount: float):
     connection.execute(
         "UPDATE claims SET paid_amount = ?, paid_at = ? WHERE claim_id = ?",
@@ -97,6 +113,11 @@ class Step(BaseModel):
     thread_id: str = Field(min_length=1)
     kind: Literal["tool_call", "tool_result", "reading", "message"]
     text: str
+
+
+class Release(BaseModel):
+    thread_id: str = Field(min_length=1)
+    problem: str = Field(min_length=1)
 
 
 class Decision(BaseModel):
@@ -203,11 +224,37 @@ def get_section(document: documents.Document, section: int) -> dict[str, Any]:
 def start_claim(claim_id: str, start: Start, connection: Database) -> dict[str, Any]:
     """Start work on a claim, under the thread id of the agent's run."""
     claim = find_claim(connection, claim_id)
-    if claim["status"] not in {"waiting", "in_progress"}:
+    if claim["status"] not in {"waiting", "in_progress", "left_for_handler"}:
         raise refuse(f"{claim_id} is {STATES[claim['status']]}, so it can't be started")
     connection.execute(
-        "UPDATE claims SET status = 'in_progress', thread_id = ? WHERE claim_id = ?",
+        "UPDATE claims SET status = 'in_progress', thread_id = ?,"
+        " attempts = attempts + 1 WHERE claim_id = ?",
         (start.thread_id, claim_id),
+    )
+    return find_claim(connection, claim_id)
+
+
+@app.post("/api/claims/{claim_id}/release", operation_id="release_claim")
+def release_claim(
+    claim_id: str, release: Release, connection: Database
+) -> dict[str, Any]:
+    """Release a claim the agent couldn't finish: back to the queue, or to a handler."""
+    claim = find_claim(connection, claim_id)
+    if claim["status"] != "in_progress":
+        raise refuse(
+            f"{claim_id} is {STATES[claim['status']]}, so there is nothing to release"
+        )
+    if claim["attempts"] < MAX_ATTEMPTS:
+        status, outcome = "waiting", "Back in the queue for another try."
+    else:
+        status = "left_for_handler"
+        outcome = f"Left for a handler after {claim['attempts']} attempts."
+    connection.execute(
+        "UPDATE claims SET status = ? WHERE claim_id = ?", (status, claim_id)
+    )
+    problem = release.problem.strip().rstrip(".")
+    record_step(
+        connection, claim_id, release.thread_id, "problem", f"{problem}. {outcome}"
     )
     return find_claim(connection, claim_id)
 
@@ -216,15 +263,7 @@ def start_claim(claim_id: str, start: Start, connection: Database) -> dict[str, 
 def add_step(claim_id: str, step: Step, connection: Database) -> dict[str, Any]:
     """Record a step the agent took on a claim."""
     find_claim(connection, claim_id)
-    cursor = connection.execute(
-        "INSERT INTO steps (claim_id, thread_id, kind, text, created_at)"
-        " VALUES (?, ?, ?, ?, ?)",
-        (claim_id, step.thread_id, step.kind, step.text, now()),
-    )
-    row = connection.execute(
-        "SELECT * FROM steps WHERE step_id = ?", (cursor.lastrowid,)
-    ).fetchone()
-    return dict(row)
+    return record_step(connection, claim_id, step.thread_id, step.kind, step.text)
 
 
 @app.get("/api/claims/{claim_id}/steps", operation_id="list_steps")

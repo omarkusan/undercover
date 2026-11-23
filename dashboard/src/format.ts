@@ -5,6 +5,7 @@ export const STATES: ClaimStatus[] = [
   "in_progress",
   "waiting_for_sign_off",
   "decided",
+  "left_for_handler",
 ];
 
 export const statusLabels: Record<ClaimStatus, string> = {
@@ -12,6 +13,7 @@ export const statusLabels: Record<ClaimStatus, string> = {
   in_progress: "In progress",
   waiting_for_sign_off: "Waiting for sign-off",
   decided: "Decided",
+  left_for_handler: "Left for a handler",
 };
 
 export const decisionLabels: Record<Decision, string> = {
