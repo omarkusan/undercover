@@ -87,6 +87,23 @@ export interface Step {
   created_at: string;
 }
 
+export type TodoStatus = "to_do" | "in_progress" | "done" | "left_for_handler";
+
+export interface Todo {
+  text: string;
+  status: TodoStatus;
+}
+
+export interface Run {
+  run_id: string;
+  started_at: string;
+  max_claims: number;
+  status: "running" | "finished" | "stopped";
+  todos: Todo[];
+  summary: string | null;
+  finished_at: string | null;
+}
+
 export interface Instructions {
   name: string;
   title: string;
@@ -123,6 +140,7 @@ export const api = {
     request<PreviousClaim[]>(`/api/customers/${customerId}/claims`),
   handlers: () => request<Handler[]>("/api/handlers"),
   instructions: () => request<Instructions[]>("/api/instructions"),
+  latestRun: () => request<Run | null>("/api/runs/latest"),
   signOff: (claimId: string, handlerId: string) =>
     post<Claim>(`/api/claims/${claimId}/sign-off`, { handler_id: handlerId }),
 };

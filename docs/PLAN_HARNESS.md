@@ -227,13 +227,13 @@ There's no live run in this phase. The stub tests cover each behavior, and the o
 
 **Success criteria**
 
-- [ ] Vitest passes for no run yet, each status's label, the progress count, the summary on a finished run and the reason on a stopped run. Dashboard coverage stays at least 80%.
-- [ ] `e2e/todos.spec.ts` passes. Through the API it starts a run of its own and writes three items, and the page shows them. When it ticks one off, the page shows Done within 3 seconds without a reload. When it finishes the run with a summary, the page shows the summary. It changes no claim.
-- [ ] In the browser with the Playwright MCP server, with a run and to-do list made through the dev backend's API:
-  - [ ] At 1280 pixels wide and at 390, the panel has no horizontal scroll.
-  - [ ] The status chips use the colors in the table above, with the text colors the brand specifies.
-  - [ ] I take a screenshot in light mode and one in dark mode, check them against `docs/BRAND.md`, and then run `npm run reset`.
-- [ ] `npm run check` passes.
+- [x] Vitest passes for no run yet, each status's label, the progress count, the summary on a finished run and the reason on a stopped run. Dashboard coverage stays at least 80%.
+- [x] `e2e/todos.spec.ts` passes. Through the API it starts a run of its own and writes three items, and the page shows them. When it ticks one off, the page shows Done within 3 seconds without a reload. When it finishes the run with a summary, the page shows the summary. It changes no claim.
+- [x] In the browser with the Playwright MCP server, with a run and to-do list made through the dev backend's API:
+  - [x] At 1280 pixels wide and at 390, the panel has no horizontal scroll.
+  - [x] The status chips use the colors in the table above, with the text colors the brand specifies.
+  - [x] I take a screenshot in light mode and one in dark mode, check them against `docs/BRAND.md`, and then run `npm run reset`.
+- [x] `npm run check` passes.
 
 ## Phase 5: A trial run and the documents
 
