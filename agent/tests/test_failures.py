@@ -69,7 +69,7 @@ def test_a_claim_agent_that_stops_without_deciding_is_released(client):
 
 
 def test_a_claim_agent_going_round_in_circles_is_stopped(client):
-    model = stub(*[call("get_claim", claim_id="CLM-1001")] * 40)
+    model = stub(*[call("get_claim", claim_id="CLM-1001") for _ in range(40)])
     main.work("CLM-1001", model)
     assert len(model.received) == main.MAX_MODEL_CALLS
     assert claim(client)["status"] == "waiting"

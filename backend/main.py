@@ -16,7 +16,7 @@ from backend import db, documents
 Database = Annotated[sqlite3.Connection, Depends(db.database)]
 APPROVAL_LIMIT: float = db.read("company.json")["payout_approval_limit"]
 INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
-AGENT_PARTS = [("claim", "Working a claim")]
+AGENT_PARTS = [("queue", "Running the queue"), ("claim", "Working a claim")]
 MAX_ATTEMPTS = 2
 STATES = {
     "waiting": "waiting",
@@ -71,6 +71,17 @@ def find_claim(connection: sqlite3.Connection, claim_id: str) -> dict[str, Any]:
     return claim_from(found(row, f"Claim {claim_id}"))
 
 
+def run_from(row: sqlite3.Row) -> dict[str, Any]:
+    fields = dict(row)
+    return fields | {"todos": json.loads(fields["todos"])}
+
+
+def find_run(connection: sqlite3.Connection, run_id: str) -> dict[str, Any]:
+    """Return one run, with its to-do list."""
+    row = connection.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,))
+    return run_from(found(row.fetchone(), f"Run {run_id}"))
+
+
 def refuse(message: str) -> HTTPException:
     """An answer for an operation the claim's state doesn't allow."""
     return HTTPException(409, message)
@@ -118,6 +129,25 @@ class Step(BaseModel):
 class Release(BaseModel):
     thread_id: str = Field(min_length=1)
     problem: str = Field(min_length=1)
+
+
+class RunStart(BaseModel):
+    run_id: str = Field(min_length=1)
+    max_claims: int = Field(ge=1)
+
+
+class Todo(BaseModel):
+    text: str = Field(min_length=1)
+    status: Literal["to_do", "in_progress", "done", "left_for_handler"]
+
+
+class Todos(BaseModel):
+    todos: list[Todo]
+
+
+class RunEnd(BaseModel):
+    status: Literal["finished", "stopped"]
+    summary: str = Field(min_length=1)
 
 
 class Decision(BaseModel):
@@ -348,3 +378,48 @@ def sign_off_claim(
     )
     record_payment(connection, claim_id, claim["payout"])
     return find_claim(connection, claim_id)
+
+
+@app.post("/api/runs", operation_id="start_run")
+def start_run(start: RunStart, connection: Database) -> dict[str, Any]:
+    """Start a run of the queue, capped at a number of claims."""
+    if connection.execute(
+        "SELECT 1 FROM runs WHERE run_id = ?", (start.run_id,)
+    ).fetchone():
+        raise refuse(f"Run {start.run_id} has already started")
+    connection.execute(
+        "INSERT INTO runs (run_id, started_at, max_claims, status, todos)"
+        " VALUES (?, ?, ?, 'running', '[]')",
+        (start.run_id, now(), start.max_claims),
+    )
+    return find_run(connection, start.run_id)
+
+
+@app.get("/api/runs/latest", operation_id="get_latest_run")
+def get_latest_run(connection: Database) -> dict[str, Any] | None:
+    """Get the latest run of the queue with its to-do list, or null before the first."""
+    row = connection.execute("SELECT * FROM runs ORDER BY rowid DESC LIMIT 1")
+    latest = row.fetchone()
+    return None if latest is None else run_from(latest)
+
+
+@app.put("/api/runs/{run_id}/todos", operation_id="update_todos")
+def update_todos(run_id: str, todos: Todos, connection: Database) -> dict[str, Any]:
+    """Replace the to-do list of a run that is still running."""
+    if find_run(connection, run_id)["status"] != "running":
+        raise refuse(f"Run {run_id} has ended, so its to-do list can't change")
+    items = json.dumps([todo.model_dump() for todo in todos.todos])
+    connection.execute("UPDATE runs SET todos = ? WHERE run_id = ?", (items, run_id))
+    return find_run(connection, run_id)
+
+
+@app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
+def finish_run(run_id: str, end: RunEnd, connection: Database) -> dict[str, Any]:
+    """End a run, finished or stopped, with a summary for the handlers."""
+    if find_run(connection, run_id)["status"] != "running":
+        raise refuse(f"Run {run_id} has already ended")
+    connection.execute(
+        "UPDATE runs SET status = ?, summary = ?, finished_at = ? WHERE run_id = ?",
+        (end.status, end.summary, now(), run_id),
+    )
+    return find_run(connection, run_id)

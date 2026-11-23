@@ -48,6 +48,15 @@ CREATE TABLE IF NOT EXISTS steps (
     text TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS runs (
+    run_id TEXT PRIMARY KEY,
+    started_at TEXT NOT NULL,
+    max_claims INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    todos TEXT NOT NULL,
+    summary TEXT,
+    finished_at TEXT
+);
 CREATE VIEW IF NOT EXISTS queue AS
 SELECT claims.*, json_extract(customers.record, '$.name') AS customer_name
 FROM claims

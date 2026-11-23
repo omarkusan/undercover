@@ -201,20 +201,20 @@ The database gains a column and a table, so after this build the dev database is
 
 **Success criteria**
 
-- [ ] `uv run pytest backend` passes, with tests for starting, updating and finishing a run, the latest run (null before any run), 409 on updating a finished run, and 422 on a to-do status that doesn't exist.
-- [ ] `uv run pytest agent` passes on stub models for the queue agent and the claim agents:
-  - [ ] The to-do list is stored: after a scripted `write_todos`, `GET /api/runs/latest` returns the items and their statuses.
-  - [ ] The cap: a run capped at 2 whose agent tries a third claim gets a refusal. The third claim stays waiting with no steps, and exactly two claims leave the queue.
-  - [ ] A failed claim doesn't stop the run: CLM-1001's claim agent always fails and CLM-1002's decides. The run finishes with a summary, CLM-1001 is left for a handler and CLM-1002 is decided.
-  - [ ] A failed claim goes back in the queue and is tried again: it fails, then is decided on the second `work_claim`, with 2 attempts, and it counts once against the cap.
-  - [ ] A claim that fails twice is left for a handler, and a third `work_claim` on it is refused.
-  - [ ] The check for missed claims: in a run capped at 2, an agent that tries to finish after one claim receives a message naming the waiting claims and carries on. The run ends with two claims worked. In a run that has reached its cap, finishing is not held up.
-  - [ ] A new run releases a claim left in progress by a run that stopped.
-  - [ ] A queue agent that fails leaves its run stopped, with the error.
-  - [ ] The queue agent's system prompt is the queue instructions from `get_instructions`.
-  - [ ] The command line: `--max 5` runs a queue capped at 5, no arguments runs one capped at the number of waiting claims, and a claim id runs `work` on it.
-- [ ] `e2e/instructions.spec.ts` sees "Running the queue" and then "Working a claim".
-- [ ] `npm run check` passes.
+- [x] `uv run pytest backend` passes, with tests for starting, updating and finishing a run, the latest run (null before any run), 409 on updating a finished run, and 422 on a to-do status that doesn't exist.
+- [x] `uv run pytest agent` passes on stub models for the queue agent and the claim agents:
+  - [x] The to-do list is stored: after a scripted `write_todos`, `GET /api/runs/latest` returns the items and their statuses.
+  - [x] The cap: a run capped at 2 whose agent tries a third claim gets a refusal. The third claim stays waiting with no steps, and exactly two claims leave the queue.
+  - [x] A failed claim doesn't stop the run: CLM-1001's claim agent always fails and CLM-1002's decides. The run finishes with a summary, CLM-1001 is left for a handler and CLM-1002 is decided.
+  - [x] A failed claim goes back in the queue and is tried again: it fails, then is decided on the second `work_claim`, with 2 attempts, and it counts once against the cap.
+  - [x] A claim that fails twice is left for a handler, and a third `work_claim` on it is refused.
+  - [x] The check for missed claims: in a run capped at 2, an agent that tries to finish after one claim receives a message naming the waiting claims and carries on. The run ends with two claims worked. In a run that has reached its cap, finishing is not held up.
+  - [x] A new run releases a claim left in progress by a run that stopped.
+  - [x] A queue agent that fails leaves its run stopped, with the error.
+  - [x] The queue agent's system prompt is the queue instructions from `get_instructions`.
+  - [x] The command line: `--max 5` runs a queue capped at 5, no arguments runs one capped at the number of waiting claims, and a claim id runs `work` on it.
+- [x] `e2e/instructions.spec.ts` sees "Running the queue" and then "Working a claim".
+- [x] `npm run check` passes.
 
 There's no live run in this phase. The stub tests cover each behavior, and the one live run of the queue comes in phase 5.
 

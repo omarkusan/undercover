@@ -107,24 +107,6 @@ def test_the_command_line_works_the_claims_given(monkeypatch, capsys):
     assert capsys.readouterr().out == "CLM-1005: decline.\nCLM-1001: decline.\n"
 
 
-def test_the_command_line_works_through_the_waiting_claims(client, monkeypatch):
-    client.post("/api/claims/CLM-1001/start", json={"thread_id": "earlier"})
-    client.post(
-        "/api/claims/CLM-1001/decision",
-        json={
-            "decision": "decline",
-            "payout": 0,
-            "reasons": "Not covered.",
-            "policy_section": "Section 9, General exclusions",
-        },
-    )
-    worked = []
-    monkeypatch.setattr(main, "work", lambda claim_id: worked.append(claim_id) or "")
-    cli.main([])
-    queue = [claim["claim_id"] for claim in client.get("/api/claims").json()]
-    assert worked == queue[1:]
-
-
 def test_model_name(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)

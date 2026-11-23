@@ -1,25 +1,37 @@
-"""Run the UnderCover Agent: uv run -m agent [claim id ...].
+"""Run the UnderCover Agent.
 
-With claim ids it works those claims. Without, it works through every waiting
-claim in queue order.
+uv run -m agent             works every waiting claim in one run
+uv run -m agent --max 5     works at most five claims, leaving the rest waiting
+uv run -m agent CLM-1001    works one named claim
 """
 
+import argparse
 import sys
 
 from agent import main as agent
+from agent import queue_agent
 
 
-def waiting_claims() -> list[str]:
-    """The ids of the waiting claims, in queue order."""
-    with agent.backend() as client:
-        claims = client.get("/api/claims").raise_for_status().json()
-    return [claim["claim_id"] for claim in claims if claim["status"] == "waiting"]
+def waiting_count() -> int:
+    """How many claims are waiting."""
+    return len(queue_agent.waiting())
 
 
-def main(claim_ids: list[str]) -> None:
-    """Work the claims given, or every waiting claim."""
-    for claim_id in claim_ids or waiting_claims():
+def main(args: list[str]) -> None:
+    """Work the named claims, or run the queue, capped if asked."""
+    parser = argparse.ArgumentParser(prog="npm run agent --")
+    parser.add_argument("claim_ids", nargs="*", help="claims to work, by id")
+    parser.add_argument("--max", type=int, help="the most claims a run works")
+    options = parser.parse_args(args)
+    for claim_id in options.claim_ids:
         print(agent.work(claim_id), flush=True)
+    if options.claim_ids:
+        return
+    max_claims = waiting_count() if options.max is None else options.max
+    if max_claims < 1:
+        print("No claims to work.")
+        return
+    print(queue_agent.run_queue(max_claims), flush=True)
 
 
 if __name__ == "__main__":
