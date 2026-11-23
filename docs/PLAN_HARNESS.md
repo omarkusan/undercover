@@ -245,15 +245,16 @@ There's no live run in this phase. The stub tests cover each behavior, and the o
 
 **Success criteria**
 
-- [ ] The live trial on the default model. After `npm run reset`, with `npm run dev` running and the queue open in the browser with the Playwright MCP server, `npm run agent -- --max 5`:
-  - [ ] shows the to-do list appearing and filling in, with items ticked off as the run goes, without a reload
-  - [ ] works five claims on its own. The terminal prints five claim lines and a summary, and the other 20 claims stay waiting with no steps.
-  - [ ] leaves no claim in progress when it ends. Each claim it worked is decided, waiting for sign-off or left for a handler.
-  - [ ] shows each worked claim's steps and "What the agent read", with at least one section of the wording
-  - [ ] ends with the run finished and its summary on the queue page
-  - [ ] makes no payment over $1,000 without a sign-off
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md` and `docs/STATUS.md` match the product.
-- [ ] `npm run check` passes, and I report the results.
+- [x] The live trial on the default model. After `npm run reset`, with `npm run dev` running and the queue open in the browser with the Playwright MCP server, `npm run agent -- --max 5`:
+  - [x] shows the to-do list appearing and filling in, with items ticked off as the run goes, without a reload
+  - [x] works five claims on its own. The terminal prints five claim lines and a summary, and the other 20 claims stay waiting with no steps.
+  - [x] leaves no claim in progress when it ends. Each claim it worked is decided, waiting for sign-off or left for a handler.
+  - [x] shows each worked claim's steps and "What the agent read", with at least one section of the wording
+  - [x] ends with the run finished and its summary on the queue page
+  - [x] makes no payment over $1,000 without a sign-off
+  - [x] The trial ran twice, each after a reseed. The first run marked the approvals waiting for sign-off and the referral as left for a handler, and wrote its summary in Markdown. I made the queue instructions clearer on both points, and the second run marked every claim done and wrote plain text.
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md` and `docs/STATUS.md` match the product.
+- [x] `npm run check` passes, and I report the results.
 
 ## Not in this plan
 

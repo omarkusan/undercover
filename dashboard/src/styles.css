@@ -242,6 +242,10 @@ main {
   margin-top: 14px;
 }
 
+.summary {
+  white-space: pre-line;
+}
+
 .table-scroll {
   overflow-x: auto;
 }
