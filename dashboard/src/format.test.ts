@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { dateTime, day, money, time, words } from "./format";
+import { dateTime, day, money, reading, time, words } from "./format";
 
 it("shows money in US dollars", () => {
   expect(money(1250)).toBe("$1,250.00");
@@ -17,4 +17,11 @@ it("shows timestamps as a date and time", () => {
 
 it("turns keys into words", () => {
   expect(words("emergency_medical")).toBe("Emergency medical");
+});
+
+it("splits a reading into its title and text", () => {
+  expect(
+    reading("Policy wording, section 3: Trip Delay\n\nWe pay.\n\nMore."),
+  ).toEqual(["Policy wording, section 3: Trip Delay", "We pay.\n\nMore."]);
+  expect(reading("Just a title")).toEqual(["Just a title", ""]);
 });

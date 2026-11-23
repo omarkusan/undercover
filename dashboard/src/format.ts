@@ -61,3 +61,9 @@ export function words(key: string): string {
   const text = key.replaceAll("_", " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/** A reading's text, split into its title and the section's text. */
+export function reading(text: string): [string, string] {
+  const at = text.indexOf("\n\n");
+  return at === -1 ? [text, ""] : [text.slice(0, at), text.slice(at + 2)];
+}

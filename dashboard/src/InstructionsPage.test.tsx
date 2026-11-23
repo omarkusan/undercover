@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { InstructionsPage } from "./InstructionsPage";
 import { stubApi } from "./testing";
@@ -8,15 +8,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("shows the instructions, read only", async () => {
+it("shows each part's instructions under its title, read only", async () => {
   stubApi({
-    "/api/instructions": {
-      instructions: "You are the UnderCover Agent.\n\n# Policy Wording",
-    },
+    "/api/instructions": [
+      { name: "queue", title: "Running the queue", text: "Work the queue." },
+      {
+        name: "claim",
+        title: "Working a claim",
+        text: "You are the UnderCover Agent.\n\n## What you can look up",
+      },
+    ],
   });
   render(<InstructionsPage />);
-  const text = await screen.findByText(/You are the UnderCover Agent\./);
-  expect(text.textContent).toContain("# Policy Wording");
+  const claim = within(
+    await screen.findByRole("region", { name: "Working a claim" }),
+  );
+  expect(
+    claim.getByText(/You are the UnderCover Agent\./).textContent,
+  ).toContain("## What you can look up");
+  const headings = screen.getAllByRole("heading", { level: 2 });
+  expect(headings.map((heading) => heading.textContent)).toEqual([
+    "Running the queue",
+    "Working a claim",
+  ]);
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("button")).toBeNull();
 });

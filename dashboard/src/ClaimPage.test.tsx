@@ -8,7 +8,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import type { Claim } from "./api";
 import { ClaimPage } from "./ClaimPage";
-import { claimRoutes, fullClaim, steps, stubApi } from "./testing";
+import { claimRoutes, fullClaim, readingStep, steps, stubApi } from "./testing";
 
 afterEach(() => {
   cleanup();
@@ -74,6 +74,30 @@ it("lists the agent's steps in order and folds long results", async () => {
   ).toBeDefined();
 });
 
+it("lists what the agent read, each opening to the section", async () => {
+  stubApi(claimRoutes(fullClaim, [...steps, readingStep]));
+  render(<ClaimPage claimId="CLM-1002" />);
+  const read = within(
+    await screen.findByRole("region", { name: "What the agent read" }),
+  );
+  const title = await read.findByText(
+    "Claims manual, section 9: Repeat claims",
+  );
+  expect(title.tagName).toBe("SUMMARY");
+  expect(
+    read.getByText(
+      "Before deciding any claim, check the customer's claim history.",
+    ),
+  ).toBeDefined();
+  const reading = within(
+    section("The agent's steps").getAllByRole("listitem")[3],
+  );
+  expect(reading.getByText("Read")).toBeDefined();
+  expect(
+    reading.getByText("Claims manual, section 9: Repeat claims"),
+  ).toBeDefined();
+});
+
 it("signs off a payout and shows the payment", async () => {
   const paid: Claim = {
     ...fullClaim,
@@ -133,6 +157,7 @@ it("shows a claim the agent hasn't worked on", async () => {
     await screen.findByText("The agent hasn't worked on this claim yet."),
   ).toBeDefined();
   expect(screen.getByText("No steps yet.")).toBeDefined();
+  expect(screen.getByText("Nothing yet.")).toBeDefined();
   expect(await screen.findByText("No earlier claims.")).toBeDefined();
 });
 

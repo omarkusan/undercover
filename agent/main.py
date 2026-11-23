@@ -17,7 +17,7 @@ load_dotenv(override=True)
 
 BACKEND_URL = "http://localhost:8000"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "openai/gpt-6-luna"
+DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
 
 
 def backend() -> httpx.Client:
@@ -44,6 +44,19 @@ def get_claim_history(customer_id: str) -> str:
     """Get a customer's earlier claims."""
     with backend() as client:
         return client.get(f"/api/customers/{customer_id}/claims").text
+
+
+@tool(response_format="content_and_artifact")
+def read_section(
+    document: Literal["wording", "manual"], section: int
+) -> tuple[str, str | None]:
+    """Read one numbered section of the policy wording or the claims manual."""
+    with backend() as client:
+        response = client.get(f"/api/documents/{document}/sections/{section}")
+    if response.is_error:
+        return response.text, None
+    found = response.json()
+    return f"{found['title']}\n\n{found['text']}", found["title"]
 
 
 @tool
@@ -76,11 +89,18 @@ def pay_claim(claim_id: str, amount: float) -> str:
         ).text
 
 
-TOOLS = [get_claim, get_policy, get_claim_history, decide_claim, pay_claim]
+TOOLS = [
+    get_claim,
+    get_policy,
+    get_claim_history,
+    read_section,
+    decide_claim,
+    pay_claim,
+]
 
 
 def model() -> ChatOpenAI:
-    """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
+    """Return the model named in MODEL_NAME, or DeepSeek V4.1 Flash by default."""
     name = os.getenv("MODEL_NAME")
     return ChatOpenAI(
         model=name or DEFAULT_MODEL,
@@ -93,6 +113,8 @@ def model() -> ChatOpenAI:
 def describe(message: BaseMessage) -> list[tuple[str, str]]:
     """Turn a message from the agent into the steps a handler sees."""
     if isinstance(message, ToolMessage):
+        if message.artifact:
+            return [("reading", message.text)]
         return [("tool_result", f"{message.name} returned {message.text}")]
     steps = [("message", str(message.text))] if message.text else []
     calls = message.tool_calls if isinstance(message, AIMessage) else []
@@ -115,12 +137,13 @@ def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
     reply = ""
     with backend() as client:
         instructions = client.get("/api/instructions").raise_for_status().json()
+        system_prompt = next(
+            part["text"] for part in instructions if part["name"] == "claim"
+        )
         client.post(
             f"/api/claims/{claim_id}/start", json={"thread_id": thread_id}
         ).raise_for_status()
-        agent = create_agent(
-            llm or model(), tools=TOOLS, system_prompt=instructions["instructions"]
-        )
+        agent = create_agent(llm or model(), tools=TOOLS, system_prompt=system_prompt)
         for update in agent.stream(
             {"messages": [{"role": "user", "content": f"Decide claim {claim_id}."}]},
             config={"configurable": {"thread_id": thread_id}},

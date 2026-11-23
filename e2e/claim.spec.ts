@@ -14,15 +14,26 @@ test("a payout over the limit waits for a handler, who signs it off", async ({
   expect((await request.post(`${claim}/start`, { data: thread })).ok()).toBe(
     true,
   );
+  const read = page.getByRole("region", { name: "What the agent read" });
+  await expect(read).toContainText("Nothing yet.");
   for (const [kind, text] of [
     ["tool_call", 'get_claim {"claim_id": "CLM-1002"}'],
+    [
+      "reading",
+      "Policy wording, section 5: Baggage and Personal Effects\n\nWe pay for loss.",
+    ],
     ["message", "The bag was lost by the carrier."],
   ]) {
     await request.post(`${claim}/steps`, { data: { ...thread, kind, text } });
   }
   const steps = page.getByRole("region", { name: "The agent's steps" });
-  await expect(steps.getByRole("listitem")).toHaveCount(2);
+  await expect(steps.getByRole("listitem")).toHaveCount(3);
   await expect(steps).toContainText('get_claim {"claim_id": "CLM-1002"}');
+  await expect(read.getByRole("listitem")).toHaveCount(1);
+  await read
+    .getByText("Policy wording, section 5: Baggage and Personal Effects")
+    .click();
+  await expect(read.getByText("We pay for loss.")).toBeVisible();
 
   const decided = await request.post(`${claim}/decision`, {
     data: {

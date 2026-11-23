@@ -11,12 +11,12 @@ from typing import Annotated, Any, Literal, Self
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field, model_validator
 
-from backend import db
+from backend import db, documents
 
 Database = Annotated[sqlite3.Connection, Depends(db.database)]
 APPROVAL_LIMIT: float = db.read("company.json")["payout_approval_limit"]
-INSTRUCTIONS = Path(__file__).resolve().parent / "instructions.md"
-POLICY_WORDING = db.DATA / "policy_wording.md"
+INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
+AGENT_PARTS = [("claim", "Working a claim")]
 STATES = {
     "waiting": "waiting",
     "in_progress": "in progress",
@@ -95,7 +95,7 @@ class Start(BaseModel):
 
 class Step(BaseModel):
     thread_id: str = Field(min_length=1)
-    kind: Literal["tool_call", "tool_result", "message"]
+    kind: Literal["tool_call", "tool_result", "reading", "message"]
     text: str
 
 
@@ -172,11 +172,31 @@ def list_handlers(connection: Database) -> list[dict[str, Any]]:
 
 
 @app.get("/api/instructions", operation_id="get_instructions")
-def get_instructions() -> dict[str, str]:
-    """Get the agent's instructions, followed by the policy wording it works from."""
-    instructions = INSTRUCTIONS.read_text(encoding="utf-8")
-    wording = POLICY_WORDING.read_text(encoding="utf-8")
-    return {"instructions": f"{instructions}\n{wording}"}
+def get_instructions() -> list[dict[str, str]]:
+    """Get the instructions for each part of the agent, exactly as it receives them."""
+    parts = []
+    for name, title in AGENT_PARTS:
+        text = (INSTRUCTIONS / f"{name}.md").read_text(encoding="utf-8")
+        if name == "claim":
+            text += documents.contents()
+        parts.append({"name": name, "title": title, "text": text})
+    return parts
+
+
+@app.get("/api/documents/{document}/sections/{section}", operation_id="get_section")
+def get_section(document: documents.Document, section: int) -> dict[str, Any]:
+    """Get one numbered section of the policy wording or the claims manual."""
+    sections = documents.sections(document)
+    if section not in sections:
+        name = documents.DOCUMENTS[document][0]
+        raise HTTPException(404, f"The {name.lower()} has no section {section}")
+    heading, text = sections[section]
+    return {
+        "document": document,
+        "section": section,
+        "title": documents.title(document, section, heading),
+        "text": text,
+    }
 
 
 @app.post("/api/claims/{claim_id}/start", operation_id="start_claim")

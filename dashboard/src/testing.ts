@@ -143,6 +143,14 @@ export const steps: Step[] = [
   },
 ];
 
+export const readingStep: Step = {
+  step_id: 4,
+  thread_id: "thread-1",
+  kind: "reading",
+  text: "Claims manual, section 9: Repeat claims\n\nBefore deciding any claim, check the customer's claim history.",
+  created_at: "2026-11-15T18:00:05+00:00",
+};
+
 /** The backend's answers for one claim's page. */
 export function claimRoutes(claim: Claim, claimSteps: Step[]) {
   return {

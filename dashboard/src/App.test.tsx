@@ -28,7 +28,9 @@ it("opens on the queue", async () => {
 it("follows the address to a claim and to the instructions", async () => {
   stubApi({
     "/api/claims": [waitingClaim],
-    "/api/instructions": { instructions: "You are the UnderCover Agent." },
+    "/api/instructions": [
+      { name: "claim", title: "Working a claim", text: "You are the agent." },
+    ],
     ...claimRoutes(fullClaim, steps),
   });
   render(<App />);

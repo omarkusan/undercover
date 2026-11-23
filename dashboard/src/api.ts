@@ -77,9 +77,15 @@ export interface Handler {
 export interface Step {
   step_id: number;
   thread_id: string;
-  kind: "tool_call" | "tool_result" | "message";
+  kind: "tool_call" | "tool_result" | "reading" | "message";
   text: string;
   created_at: string;
+}
+
+export interface Instructions {
+  name: string;
+  title: string;
+  text: string;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -111,7 +117,7 @@ export const api = {
   history: (customerId: string) =>
     request<PreviousClaim[]>(`/api/customers/${customerId}/claims`),
   handlers: () => request<Handler[]>("/api/handlers"),
-  instructions: () => request<{ instructions: string }>("/api/instructions"),
+  instructions: () => request<Instructions[]>("/api/instructions"),
   signOff: (claimId: string, handlerId: string) =>
     post<Claim>(`/api/claims/${claimId}/sign-off`, { handler_id: handlerId }),
 };

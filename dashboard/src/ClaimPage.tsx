@@ -4,7 +4,7 @@ import { DecisionPanel } from "./DecisionPanel";
 import { day, money, words } from "./format";
 import { PolicyPanel } from "./PolicyPanel";
 import { StatusChip } from "./StatusChip";
-import { StepsPanel } from "./StepsPanel";
+import { ReadingsPanel, StepsPanel } from "./StepsPanel";
 import { useData } from "./useData";
 
 function Overview({ claim }: Readonly<{ claim: Claim }>) {
@@ -129,6 +129,7 @@ export function ClaimPage({ claimId }: Readonly<{ claimId: string }>) {
             </div>
             <div className="column">
               <DecisionPanel claim={claim} onSignedOff={setClaim} />
+              <ReadingsPanel steps={steps ?? []} />
               <StepsPanel steps={steps ?? []} />
             </div>
           </div>

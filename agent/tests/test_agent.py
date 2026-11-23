@@ -104,11 +104,33 @@ def test_the_agent_works_from_the_instructions_the_backend_serves(client):
     model = stub(AIMessage(content="Done."))
     main.run("CLM-1001", "thread-1", model)
     system = model.received[0][0]
-    instructions = client.get("/api/instructions").json()["instructions"]
+    parts = client.get("/api/instructions").json()
+    instructions = next(part["text"] for part in parts if part["name"] == "claim")
     assert system.type == "system"
     assert system.text == instructions
     assert "You are the UnderCover Agent." in instructions
-    assert "## 10. How we work out your payment" in instructions
+    assert "- Section 9: Repeat claims" in instructions
+
+
+def test_a_section_the_agent_reads_is_recorded_as_a_reading(client):
+    model = stub(
+        call("read_section", document="manual", section=9),
+        call("read_section", document="manual", section=99),
+        AIMessage(content="Read."),
+    )
+    main.run("CLM-1001", "thread-1", model)
+    readings = [
+        step
+        for step in client.get("/api/claims/CLM-1001/steps").json()
+        if step["kind"] == "reading"
+    ]
+    assert len(readings) == 1
+    title, text = readings[0]["text"].split("\n\n", 1)
+    assert title == "Claims manual, section 9: Repeat claims"
+    assert "third claim within any 12 month period" in text
+    sent = [message.text for message in model.received[-1] if message.type == "tool"]
+    assert sent[0] == readings[0]["text"]
+    assert "has no section 99" in sent[1]
 
 
 def test_a_model_reply_with_text_and_tool_calls_is_two_steps():
@@ -175,6 +197,8 @@ def test_the_summary_shows_the_payout():
 def test_model_name(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    assert main.model().model_name == "openai/gpt-6-luna"
+    assert main.model().model_name == "deepseek/deepseek-v4.1-flash"
+    assert main.model().reasoning_effort == "low"
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
     assert main.model().model_name == "openrouter/free"
+    assert main.model().reasoning_effort is None

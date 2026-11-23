@@ -1,16 +1,28 @@
 import type { Step } from "./api";
-import { time } from "./format";
+import { reading, time } from "./format";
 
 const FOLD_AFTER = 160;
 
 const kindLabels: Record<Step["kind"], string> = {
   tool_call: "Tool call",
   tool_result: "Result",
+  reading: "Read",
   message: "Agent",
 };
 
+function Reading({ text }: Readonly<{ text: string }>) {
+  const [title, section] = reading(text);
+  return (
+    <details>
+      <summary>{title}</summary>
+      <pre className="reading">{section}</pre>
+    </details>
+  );
+}
+
 function StepText({ step }: Readonly<{ step: Step }>) {
   if (step.kind === "message") return <p className="prose">{step.text}</p>;
+  if (step.kind === "reading") return <Reading text={step.text} />;
   if (step.text.length <= FOLD_AFTER)
     return <p className="mono">{step.text}</p>;
   return (
@@ -41,6 +53,26 @@ export function StepsPanel({ steps }: Readonly<{ steps: Step[] }>) {
             </li>
           ))}
         </ol>
+      )}
+    </section>
+  );
+}
+
+export function ReadingsPanel({ steps }: Readonly<{ steps: Step[] }>) {
+  const readings = steps.filter((step) => step.kind === "reading");
+  return (
+    <section className="panel" aria-labelledby="readings">
+      <h2 id="readings">What the agent read</h2>
+      {readings.length === 0 ? (
+        <p className="muted">Nothing yet.</p>
+      ) : (
+        <ul className="readings">
+          {readings.map((step) => (
+            <li key={step.step_id}>
+              <Reading text={step.text} />
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

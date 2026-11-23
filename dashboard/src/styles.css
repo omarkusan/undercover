@@ -426,6 +426,26 @@ pre {
   overflow-wrap: anywhere;
 }
 
+.readings {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.readings summary,
+.steps details:has(pre.reading) summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+pre.reading {
+  font-family: var(--sans);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
 pre.instructions {
   margin: 0;
   padding: 0;
