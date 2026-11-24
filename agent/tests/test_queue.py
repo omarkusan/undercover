@@ -237,8 +237,9 @@ def test_the_command_line_runs_the_queue(client, monkeypatch, capsys):
     monkeypatch.setattr(
         queue_agent, "run_queue", lambda cap: caps.append(cap) or "Done."
     )
-    cli.main(["--max", "5"])
+    cli.main(["--cap", "5"])
+    cli.main(["--max", "3"])
     cli.main([])
-    cli.main(["--max", "0"])
-    assert caps == [5, 25]
-    assert capsys.readouterr().out == "Done.\nDone.\nNo claims to work.\n"
+    cli.main(["--cap", "0"])
+    assert caps == [5, 3, 25]
+    assert capsys.readouterr().out == "Done.\nDone.\nDone.\nNo claims to work.\n"

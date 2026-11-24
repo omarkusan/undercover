@@ -1,7 +1,7 @@
 """Run the UnderCover Agent.
 
 uv run -m agent             works every waiting claim in one run
-uv run -m agent --max 5     works at most five claims, leaving the rest waiting
+uv run -m agent --cap 5     works at most five claims, leaving the rest waiting
 uv run -m agent CLM-1001    works one named claim
 """
 
@@ -21,13 +21,20 @@ def main(args: list[str]) -> None:
     """Work the named claims, or run the queue, capped if asked."""
     parser = argparse.ArgumentParser(prog="npm run agent --")
     parser.add_argument("claim_ids", nargs="*", help="claims to work, by id")
-    parser.add_argument("--max", type=int, help="the most claims a run works")
+    parser.add_argument(
+        "--cap",
+        "--max",
+        dest="max_claims",
+        type=int,
+        metavar="N",
+        help="work at most N claims, leaving the rest waiting",
+    )
     options = parser.parse_args(args)
     for claim_id in options.claim_ids:
         print(agent.work(claim_id), flush=True)
     if options.claim_ids:
         return
-    max_claims = waiting_count() if options.max is None else options.max
+    max_claims = waiting_count() if options.max_claims is None else options.max_claims
     if max_claims < 1:
         print("No claims to work.")
         return

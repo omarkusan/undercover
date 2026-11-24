@@ -40,7 +40,7 @@ The database changed with the harness, so after updating from the pilot, run `np
 - `npm run dev` starts the backend on port 8000 and the dashboard on port 5173.
 - With the backend running:
   - `npm run agent` works every waiting claim in one run.
-  - `npm run agent -- --max 5` works at most five claims and leaves the rest waiting. This is the way to run a cheap trial.
+  - `npm run agent -- --cap 5` (or `--max 5`) works at most five claims and leaves the rest waiting. This is the way to run a cheap trial.
   - `npm run agent -- CLM-1001` works one claim, including one left for a handler.
 
   A run prints one line per claim as it goes, then its summary. Only one run works at a time: a new run releases any claim left in progress.
