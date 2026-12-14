@@ -15,7 +15,7 @@ from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.runtime import Runtime
-from langgraph.types import RetryPolicy
+from langgraph.types import RetryPolicy, interrupt
 from psycopg import Connection
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
@@ -38,6 +38,7 @@ class ClaimState(TypedDict):
     status: str
     decision: str | None
     payout: float | None
+    signed_off_by: str | None
 
 
 @dataclass
@@ -78,6 +79,12 @@ def check(state: ClaimState) -> dict[str, Any]:
     }
 
 
+def sign_off(state: ClaimState) -> dict[str, Any]:
+    """Wait for a handler to sign off the payout. Resumed with the handler who did."""
+    answer = interrupt({"claim_id": state["claim_id"], "payout": state["payout"]})
+    return {"signed_off_by": answer["handler"]}
+
+
 def pay(state: ClaimState) -> dict[str, Any]:
     """Pay the approved payout through the backend."""
     with tools.backend() as client:
@@ -98,7 +105,10 @@ def after_agent(state: ClaimState) -> str:
 
 
 def after_check(state: ClaimState) -> str:
-    """Pay an approval that the backend has left in progress for its payment."""
+    """Wait when the backend says the claim needs a sign-off, and pay an approval
+    that the backend has left in progress for its payment."""
+    if state["status"] == "waiting_for_sign_off":
+        return "sign_off"
     if state["decision"] == "approve" and state["status"] == "in_progress":
         return "pay"
     return END
@@ -117,13 +127,15 @@ def build(checkpointer: BaseCheckpointSaver[Any]) -> CompiledStateGraph[Any, Any
     builder.add_node("agent", agent, retry_policy=model_retry)
     builder.add_node("tools", ToolNode(tools.TOOLS), retry_policy=backend_retry)
     builder.add_node("check", check, retry_policy=backend_retry)
+    builder.add_node("sign_off", sign_off)
     builder.add_node("pay", pay, retry_policy=backend_retry)
 
     builder.add_edge(START, "start")
     builder.add_edge("start", "agent")
     builder.add_conditional_edges("agent", after_agent, ["tools", "check"])
     builder.add_edge("tools", "agent")
-    builder.add_conditional_edges("check", after_check, ["pay", END])
+    builder.add_conditional_edges("check", after_check, ["sign_off", "pay", END])
+    builder.add_edge("sign_off", "pay")
     builder.add_edge("pay", END)
     return builder.compile(checkpointer=checkpointer)
 

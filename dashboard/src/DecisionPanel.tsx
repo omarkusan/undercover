@@ -49,7 +49,7 @@ function SignOffForm({
           ))}
       </select>
       <button type="submit" disabled={sending || !handlerId}>
-        Sign off and pay {money(claim.payout ?? 0)}
+        Sign off {money(claim.payout ?? 0)}
       </button>
       {error && (
         <p role="alert" className="alert">
@@ -69,6 +69,14 @@ function Payment({
     (handler) => handler.handler_id === claim.signed_off_by,
   );
 
+  const signOff = claim.signed_off_by !== null &&
+    claim.signed_off_at !== null && (
+      <>
+        Signed off by {signedOffBy?.name ?? claim.signed_off_by} on{" "}
+        <span className="mono">{dateTime(claim.signed_off_at)}</span>.
+      </>
+    );
+
   if (claim.paid_amount !== null && claim.paid_at !== null) {
     return (
       <div className="payment">
@@ -76,9 +84,14 @@ function Payment({
           Paid <span className="mono">{money(claim.paid_amount)}</span> on{" "}
           <span className="mono">{dateTime(claim.paid_at)}</span>.
         </p>
-        {claim.signed_off_by && (
-          <p>Signed off by {signedOffBy?.name ?? claim.signed_off_by}.</p>
-        )}
+        {signOff && <p>{signOff}</p>}
+      </div>
+    );
+  }
+  if (signOff) {
+    return (
+      <div className="payment">
+        <p>{signOff} The agent is picking the claim back up to pay it.</p>
       </div>
     );
   }

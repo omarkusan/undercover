@@ -1,7 +1,11 @@
+import httpx
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 
-from backend import db
+from backend import db, main
+from backend.tests.conftest import stand_in
+
+AGENT_SERVICE = main.agent_service  # the real one, before the tests' stand-in
 
 
 def start(client, claim_id="CLM-1001", thread_id="thread-1"):
@@ -222,15 +226,69 @@ def test_a_payment_over_the_limit_waits_for_sign_off(client):
     assert claim["paid_amount"] is None
 
 
-def test_a_sign_off_pays_the_claim(client):
+def test_a_sign_off_records_who_and_when_and_pays_nothing(client, pick_ups):
     start(client)
     decide(client, payout=1250)
     claim = sign_off(client).json()
-    assert claim["status"] == "decided"
+    assert claim["status"] == "in_progress"
     assert claim["signed_off_by"] == "HND-01"
     assert claim["signed_off_at"]
-    assert claim["paid_amount"] == 1250.0
-    assert pay(client, 1250).json() == claim
+    assert claim["paid_amount"] is None
+    assert pick_ups == ["CLM-1001"]
+
+
+def test_a_payment_over_the_limit_is_made_only_after_the_sign_off(client):
+    start(client)
+    decide(client, payout=1250)
+    assert pay(client, 1250).status_code == 409
+    signed_off = sign_off(client).json()
+    paid = pay(client, 1250).json()
+    assert paid["status"] == "decided"
+    assert paid["paid_amount"] == 1250.0
+    assert paid["signed_off_by"] == signed_off["signed_off_by"]
+    assert pay(client, 1250).json() == paid
+
+
+def test_the_agent_is_told_only_once_the_sign_off_is_saved(client, monkeypatch):
+    seen = []
+
+    def read_the_claim(request):
+        with db.engine().connect() as connection:
+            seen.append(
+                connection.execute(
+                    select(db.claims.c.status, db.claims.c.signed_off_by).where(
+                        db.claims.c.claim_id == "CLM-1001"
+                    )
+                ).one()
+            )
+        return httpx.Response(202)
+
+    monkeypatch.setattr(main, "agent_service", stand_in(read_the_claim))
+    start(client)
+    decide(client, payout=1250)
+    sign_off(client)
+    assert seen == [("in_progress", "HND-01")]
+
+
+def test_the_sign_off_stands_when_the_agent_cannot_be_reached(client, monkeypatch):
+    def unreachable(request):
+        raise httpx.ConnectError("Connection refused")
+
+    monkeypatch.setattr(main, "agent_service", stand_in(unreachable))
+    start(client)
+    decide(client, payout=1250)
+    response = sign_off(client)
+    assert response.status_code == 200
+    claim = client.get("/api/claims/CLM-1001").json()
+    assert claim["status"] == "in_progress"
+    assert claim["signed_off_by"] == "HND-01"
+
+
+def test_the_agent_is_at_undercover_agent(monkeypatch):
+    monkeypatch.delenv("UNDERCOVER_AGENT", raising=False)
+    assert str(AGENT_SERVICE().base_url) == "http://127.0.0.1:8002"
+    monkeypatch.setenv("UNDERCOVER_AGENT", "http://agent.example.com")
+    assert str(AGENT_SERVICE().base_url) == "http://agent.example.com"
 
 
 def test_only_a_claim_waiting_for_sign_off_can_be_signed_off(client):

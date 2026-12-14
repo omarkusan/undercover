@@ -13,6 +13,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from langfuse import get_client
 from langfuse.langchain import CallbackHandler
+from langgraph.types import Command, StateSnapshot
 from pydantic import SecretStr
 
 from agent import graph, tools
@@ -95,7 +96,9 @@ def stream(claim_id: str, thread_id: str, start: Any, llm: BaseChatModel | None)
             durability="sync",
         ):
             for output in update.values():
-                for message in (output or {}).get("messages", []):
+                if not isinstance(output, dict):
+                    continue  # the interrupt while the claim waits for a sign-off
+                for message in output.get("messages", []):
                     report(client, claim_id, thread_id, message)
                     reply = message.text
     return reply
@@ -113,15 +116,24 @@ def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
 
 
 def carry_on(claim_id: str, llm: BaseChatModel | None = None) -> str:
-    """Carry a claim on from its last saved step, on its own thread."""
+    """Carry a claim on from its last saved step, on its own thread. A claim waiting
+    for its sign-off is resumed with the handler who signed it off."""
     claim = get_claim(claim_id)
-    return stream(claim_id, claim["thread_id"], None, llm)
+    start = None
+    if saved_state(claim).interrupts:
+        start = Command(resume={"handler": claim["signed_off_by"]})
+    return stream(claim_id, claim["thread_id"], start, llm)
+
+
+def saved_state(claim: dict[str, Any]) -> StateSnapshot:
+    """The claim graph's saved progress on the claim's thread."""
+    config: RunnableConfig = {"configurable": {"thread_id": claim["thread_id"]}}
+    return graph.build(graph.checkpointer()).get_state(config)
 
 
 def has_saved_progress(claim: dict[str, Any]) -> bool:
     """Whether the claim's thread has saved progress to carry on from."""
-    config: RunnableConfig = {"configurable": {"thread_id": claim["thread_id"]}}
-    return bool(graph.build(graph.checkpointer()).get_state(config).next)
+    return bool(saved_state(claim).next)
 
 
 def get_claim(claim_id: str) -> dict[str, Any]:

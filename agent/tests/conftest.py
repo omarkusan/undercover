@@ -1,9 +1,11 @@
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent import graph, tools
+from agent import graph, service, tools
 from backend import db
+from backend import main as backend
 from backend.main import app
 
 SECRETS = (
@@ -34,6 +36,33 @@ def saved_progress(monkeypatch):
     saver = InMemorySaver()
     monkeypatch.setattr(graph, "checkpointer", lambda: saver)
     return saver
+
+
+@pytest.fixture(autouse=True)
+def pick_ups(monkeypatch):
+    """A stand-in for the agent's service, which keeps the claims the backend tells
+    it about, so the tests never reach the one `npm run dev` starts."""
+    claims = []
+
+    def pick_up(request):
+        claims.append(request.url.path.split("/")[2])
+        return httpx.Response(202)
+
+    monkeypatch.setattr(
+        backend,
+        "agent_service",
+        lambda: httpx.Client(
+            base_url="http://agent", transport=httpx.MockTransport(pick_up)
+        ),
+    )
+    return claims
+
+
+@pytest.fixture
+def agent_service(monkeypatch):
+    """The backend tells the agent's own service about each sign-off."""
+    monkeypatch.setattr(backend, "agent_service", lambda: TestClient(service.app))
+    return TestClient(service.app)
 
 
 @pytest.fixture

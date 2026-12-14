@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { agentStandIn } from "../playwright.config";
 
 const claim = "/api/claims/CLM-1002";
 const thread = { thread_id: "e2e-claim" };
 
-test("a payout over the limit waits for a handler, who signs it off", async ({
+test("a payout over the limit waits for a handler, whose sign-off reaches the agent", async ({
   page,
   request,
 }) => {
@@ -56,10 +57,23 @@ test("a payout over the limit waits for a handler, who signs it off", async ({
   expect(payment.status()).toBe(409);
 
   await page.getByLabel("Handler").selectOption({ label: "Dana Whitfield" });
-  await page
-    .getByRole("button", { name: "Sign off and pay $1,150.00" })
-    .click();
+  await page.getByRole("button", { name: "Sign off $1,150.00" }).click();
+  await expect(overview).toContainText("In progress");
+  await expect(decision).toContainText(
+    /Signed off by Dana Whitfield on .+\. The agent is picking the claim back up to pay it\./,
+  );
+  await expect
+    .poll(async () => {
+      const pickUps = await request.get(`${agentStandIn}/pick-ups`);
+      return (await pickUps.json()) as string[];
+    })
+    .toContain("CLM-1002");
+
+  const paid = await request.post(`${claim}/payment`, {
+    data: { amount: 1150 },
+  });
+  expect(paid.ok()).toBe(true);
   await expect(overview).toContainText("Decided");
-  await expect(decision).toContainText("Paid $1,150.00");
-  await expect(decision).toContainText("Signed off by Dana Whitfield.");
+  await expect(decision).toContainText(/Paid \$1,150\.00 on .+\./);
+  await expect(decision).toContainText(/Signed off by Dana Whitfield on .+\./);
 });

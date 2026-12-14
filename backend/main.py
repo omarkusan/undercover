@@ -1,12 +1,15 @@
 """The UnderCover backend."""
 
+import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
-from fastapi import Depends, FastAPI, HTTPException
+import httpx
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import Connection, RowMapping, Table, insert, select, update
 
@@ -16,6 +19,9 @@ Database = Annotated[Connection, Depends(db.database, scope="function")]
 INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
 AGENT_PARTS = [("queue", "Running the queue"), ("claim", "Working a claim")]
 MAX_ATTEMPTS = 2
+AGENT_URL = "http://127.0.0.1:8002"
+PICK_UP_TIMEOUT = 5
+logger = logging.getLogger(__name__)
 STATES = {
     "waiting": "waiting",
     "in_progress": "in progress",
@@ -125,6 +131,22 @@ def record_payment(connection: Connection, claim_id: str, amount: float) -> None
 
 def cents(amount: float) -> int:
     return round(amount * 100)
+
+
+def agent_service() -> httpx.Client:
+    """Return a client for the agent's service, at UNDERCOVER_AGENT if set."""
+    url = os.getenv("UNDERCOVER_AGENT", AGENT_URL)
+    return httpx.Client(base_url=url, timeout=PICK_UP_TIMEOUT)
+
+
+def tell_the_agent(claim_id: str) -> None:
+    """Tell the agent's service a claim was signed off, so it picks the claim back
+    up. The sign-off stands if the service can't be reached."""
+    try:
+        with agent_service() as client:
+            client.post(f"/claims/{claim_id}/pick-up").raise_for_status()
+    except httpx.HTTPError as error:
+        logger.warning("The agent's service didn't pick up %s: %s", claim_id, error)
 
 
 class Start(BaseModel):
@@ -408,9 +430,9 @@ def pay_claim(claim_id: str, payment: Payment, connection: Database) -> dict[str
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
 def sign_off_claim(
-    claim_id: str, sign_off: SignOff, connection: Database
+    claim_id: str, sign_off: SignOff, connection: Database, later: BackgroundTasks
 ) -> dict[str, Any]:
-    """Sign off an approved payout over the approval limit, which pays it."""
+    """Sign off an approved payout over the limit, so the agent picks it up and pays."""
     claim = find_claim(connection, claim_id)
     handler = find_record(connection, db.handlers, sign_off.handler_id, "Handler")
     if claim["status"] != "waiting_for_sign_off":
@@ -425,11 +447,12 @@ def sign_off_claim(
     update_claim(
         connection,
         claim_id,
-        status="decided",
+        status="in_progress",
         signed_off_by=sign_off.handler_id,
         signed_off_at=now(),
     )
-    record_payment(connection, claim_id, claim["payout"])
+    connection.commit()
+    later.add_task(tell_the_agent, claim_id)
     return find_claim(connection, claim_id)
 
 

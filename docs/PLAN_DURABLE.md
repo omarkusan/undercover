@@ -281,23 +281,23 @@ The dashboard reaches Supabase only through the backend, and the tests never rea
 
 **Success criteria**
 
-- [ ] `uv run pytest backend` passes, with tests that:
-  - [ ] a sign-off by HND-01 records the handler and the time, moves the claim to in progress, and pays nothing
-  - [ ] a payment over the limit returns 409 before the sign-off and pays after it, moving the claim to decided
-  - [ ] the agent's service is told about the sign-off only once it's saved: a stand-in for the service reads the claim on a connection of its own and finds it signed off
-  - [ ] with the agent's service unreachable, the sign-off still answers 200 and stands
-  - [ ] signing off a claim that isn't waiting for sign-off, or as a handler who can't approve over the limit, returns 409, and an unknown handler returns 404
-- [ ] `uv run pytest agent` passes on stub models with the in-memory checkpointer:
-  - [ ] The pause before a payout over the limit: a scripted approval of $1,250.00 stops at `sign_off`, with the claim id and payout in the interrupt. The claim is waiting for sign-off and unpaid, and the line says so.
-  - [ ] A sign-off resumes the claim and pays it once: the backend's sign-off reaches the agent's service, which carries the claim on. The claim ends decided and paid $1,250.00, signed off by HND-01 with the time, and the model isn't called again. A second pick-up pays nothing more.
-  - [ ] A claim signed off while the agent's service is away is carried on by the next run, and paid once.
-  - [ ] The service's operations follow the API rules.
-  - [ ] The graph now has the `sign_off` node too.
-- [ ] Vitest passes for the button, the panel after a sign-off and the paid panel with the handler and the time. Dashboard coverage stays at least 80%.
-- [ ] `e2e/claim.spec.ts` passes: after the API approves $1,150.00 on CLM-1002, signing off in the page as Dana Whitfield shows the claim In progress, signed off by Dana Whitfield, and the stand-in on port 8003 records a pick-up for CLM-1002. Paying through the API, as the agent would, shows the claim Decided, paid $1,150.00, with the handler and the time.
-- [ ] `npm run dev` starts all three, and `curl -s localhost:8002/health` answers.
-- [ ] A live sign-off with the real model. After `npm run reset`, with `npm run dev` running, `npm run agent -- CLM-1003` (the fractured wrist, $3,800.00 claimed) waits for a sign-off. In the browser with the Playwright MCP server, I sign off as Dana Whitfield. Within five seconds, without a reload, the claim shows paid with the handler and the time, on the same thread and decided once.
-- [ ] `npm run check` passes.
+- [x] `uv run pytest backend` passes, with tests that:
+  - [x] a sign-off by HND-01 records the handler and the time, moves the claim to in progress, and pays nothing
+  - [x] a payment over the limit returns 409 before the sign-off and pays after it, moving the claim to decided
+  - [x] the agent's service is told about the sign-off only once it's saved: a stand-in for the service reads the claim on a connection of its own and finds it signed off
+  - [x] with the agent's service unreachable, the sign-off still answers 200 and stands
+  - [x] signing off a claim that isn't waiting for sign-off, or as a handler who can't approve over the limit, returns 409, and an unknown handler returns 404
+- [x] `uv run pytest agent` passes on stub models with the in-memory checkpointer:
+  - [x] The pause before a payout over the limit: a scripted approval of $1,250.00 stops at `sign_off`, with the claim id and payout in the interrupt. The claim is waiting for sign-off and unpaid, and the line says so.
+  - [x] A sign-off resumes the claim and pays it once: the backend's sign-off reaches the agent's service, which carries the claim on. The claim ends decided and paid $1,250.00, signed off by HND-01 with the time, and the model isn't called again. A second pick-up pays nothing more.
+  - [x] A claim signed off while the agent's service is away is carried on by the next run, and paid once.
+  - [x] The service's operations follow the API rules.
+  - [x] The graph now has the `sign_off` node too.
+- [x] Vitest passes for the button, the panel after a sign-off and the paid panel with the handler and the time. Dashboard coverage stays at least 80%.
+- [x] `e2e/claim.spec.ts` passes: after the API approves $1,150.00 on CLM-1002, signing off in the page as Dana Whitfield shows the claim In progress, signed off by Dana Whitfield, and the stand-in on port 8003 records a pick-up for CLM-1002. Paying through the API, as the agent would, shows the claim Decided, paid $1,150.00, with the handler and the time.
+- [x] `npm run dev` starts all three, and `curl -s localhost:8002/health` answers.
+- [x] A live sign-off with the real model. After `npm run reset`, with `npm run dev` running, `npm run agent -- CLM-1003` (the fractured wrist, $3,800.00 claimed) waits for a sign-off. In the browser with the Playwright MCP server, I sign off as Dana Whitfield. Within five seconds, without a reload, the claim shows paid with the handler and the time, on the same thread and decided once. (Approved at $3,750.00, signed off at 21:48:51 and paid at 21:48:53. The page showed it paid 4.2 seconds after the click.)
+- [x] `npm run check` passes.
 
 ## Phase 6: The trial and the documents
 

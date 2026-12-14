@@ -3,13 +3,16 @@ from pathlib import Path
 import pytest
 from fastapi.routing import APIRoute
 
+from agent import service
 from backend.main import app
 
 ROOT = Path(__file__).resolve().parents[2]
+APPS = pytest.mark.parametrize("api", [app, service.app], ids=["backend", "agent"])
 
 
-def test_every_operation_has_an_id_and_a_one_line_docstring():
-    for route in app.routes:
+@APPS
+def test_every_operation_has_an_id_and_a_one_line_docstring(api):
+    for route in api.routes:
         if isinstance(route, APIRoute):
             assert route.operation_id == route.name, route.path
             doc = (route.endpoint.__doc__ or "").strip()
@@ -45,8 +48,9 @@ def assert_no_optional_inputs(schema: dict) -> None:
                 names += refs(model["properties"])
 
 
-def test_no_operation_has_an_optional_input(client):
-    assert_no_optional_inputs(client.get("/openapi.json").json())
+@APPS
+def test_no_operation_has_an_optional_input(api):
+    assert_no_optional_inputs(api.openapi())
 
 
 def test_the_check_looks_inside_the_models_of_a_request(client):

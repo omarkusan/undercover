@@ -76,7 +76,16 @@ def test_a_decline_pays_nothing_and_never_reaches_the_pay_step(client, saved_pro
 
 def test_the_graph_has_the_nodes_of_the_claim_agent(saved_progress):
     nodes = set(graph.build(saved_progress).get_graph().nodes)
-    assert nodes == {"__start__", "start", "agent", "tools", "check", "pay", "__end__"}
+    assert nodes == {
+        "__start__",
+        "start",
+        "agent",
+        "tools",
+        "check",
+        "sign_off",
+        "pay",
+        "__end__",
+    }
 
 
 def test_the_agent_works_from_the_instructions_the_backend_serves(client):

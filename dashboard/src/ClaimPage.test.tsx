@@ -8,6 +8,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import type { Claim, Step } from "./api";
 import { ClaimPage } from "./ClaimPage";
+import { dateTime } from "./format";
 import { claimRoutes, fullClaim, readingStep, steps, stubApi } from "./testing";
 
 afterEach(() => {
@@ -98,35 +99,55 @@ it("lists what the agent read, each opening to the section", async () => {
   ).toBeDefined();
 });
 
-it("signs off a payout and shows the payment", async () => {
-  const paid: Claim = {
-    ...fullClaim,
-    status: "decided",
-    signed_off_by: "HND-01",
-    signed_off_at: "2026-11-15T18:05:00+00:00",
-    paid_amount: 1150,
-    paid_at: "2026-11-15T18:05:00+00:00",
-  };
+const signedOffAt = "2026-11-15T18:05:00+00:00";
+const paidAt = "2026-11-15T18:07:00+00:00";
+const signedOff: Claim = {
+  ...fullClaim,
+  status: "in_progress",
+  signed_off_by: "HND-01",
+  signed_off_at: signedOffAt,
+};
+
+it("signs off a payout, and says the agent is picking the claim up", async () => {
   const fetchMock = stubApi({
     ...claimRoutes(fullClaim, steps),
-    "POST /api/claims/CLM-1002/sign-off": paid,
+    "POST /api/claims/CLM-1002/sign-off": signedOff,
   });
   render(<ClaimPage claimId="CLM-1002" />);
   const handler = await screen.findByLabelText("Handler");
   expect(await within(handler).findByText("Dana Whitfield")).toBeDefined();
   expect(within(handler).queryByText("Marcus Oyelaran")).toBeNull();
   fireEvent.change(handler, { target: { value: "HND-01" } });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Sign off and pay $1,150.00" }),
+  fireEvent.click(screen.getByRole("button", { name: "Sign off $1,150.00" }));
+  const payment = await screen.findByText(/^Signed off by Dana Whitfield on/, {
+    selector: ".payment p",
+  });
+  expect(payment.textContent).toBe(
+    `Signed off by Dana Whitfield on ${dateTime(signedOffAt)}.` +
+      " The agent is picking the claim back up to pay it.",
   );
-  expect(
-    await screen.findByText("Signed off by Dana Whitfield."),
-  ).toBeDefined();
-  expect(screen.getByText(/^Paid/, { selector: ".payment p" })).toBeDefined();
   expect(fetchMock).toHaveBeenCalledWith(
     "/api/claims/CLM-1002/sign-off",
     expect.objectContaining({ body: JSON.stringify({ handler_id: "HND-01" }) }),
   );
+});
+
+it("shows the payment with who signed it off and when", async () => {
+  stubApi(
+    claimRoutes(
+      { ...signedOff, status: "decided", paid_amount: 1150, paid_at: paidAt },
+      steps,
+    ),
+  );
+  render(<ClaimPage claimId="CLM-1002" />);
+  const signOff = await screen.findByText(/^Signed off by Dana Whitfield/, {
+    selector: ".payment p",
+  });
+  expect(signOff.textContent).toBe(
+    `Signed off by Dana Whitfield on ${dateTime(signedOffAt)}.`,
+  );
+  const paid = screen.getByText(/^Paid/, { selector: ".payment p" });
+  expect(paid.textContent).toBe(`Paid $1,150.00 on ${dateTime(paidAt)}.`);
 });
 
 it("says why a sign-off didn't go through", async () => {
@@ -135,7 +156,7 @@ it("says why a sign-off didn't go through", async () => {
   const handler = await screen.findByLabelText("Handler");
   await within(handler).findByText("Dana Whitfield");
   fireEvent.change(handler, { target: { value: "HND-01" } });
-  fireEvent.click(screen.getByRole("button", { name: /Sign off and pay/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Sign off/ }));
   expect((await screen.findByRole("alert")).textContent).toBe("Not found");
 });
 
