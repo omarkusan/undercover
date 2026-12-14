@@ -1,12 +1,12 @@
 # Status
 
-The pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md` are built, and `docs/PLAN_DURABLE.md` (durable state) is under way: phases 1 and 2, the payout rules and the tracing in Langfuse, are built. One run of the UnderCover Agent works the queue, or a capped part of it. It plans the run as a to-do list the team can watch, hands each claim to a fresh claim agent, which looks up the wording and the manual section by section, and puts failures right on its own.
+The pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md` are built, and `docs/PLAN_DURABLE.md` (durable state) is under way: phases 1 to 3, the payout rules, the tracing in Langfuse and our records on Supabase, are built. One run of the UnderCover Agent works the queue, or a capped part of it. It plans the run as a to-do list the team can watch, hands each claim to a fresh claim agent, which looks up the wording and the manual section by section, and puts failures right on its own.
 
-The database changed with the harness, so after updating from the pilot, run `npm run reset` once.
+The backend uses Supabase when `DATABASE_URL` is in its environment, which `npm run dev` passes from `.env`. Run `npm run reset` once to create and seed the `undercover` schema.
 
 ## The backend
 
-- `backend/`: FastAPI on SQLite (`backend/db.py`). The database is at `UNDERCOVER_DB`, by default `backend/undercover.db`, and is seeded from `data/` when empty, with every claim waiting. It serves the claims queue, each claim in full, policies, a customer's claim history and the handlers. It never returns a customer's contact details, and no code reaches `data/evals/`.
+- `backend/`: FastAPI on SQLAlchemy Core (`backend/db.py`), with each query written once for both databases. With `DATABASE_URL` set, the records are in Supabase Postgres, in a schema of their own, `undercover`, set as the `search_path` on each connection, through a pool of at most 4 connections. Without it, they're in SQLite at `UNDERCOVER_DB`, by default `backend/undercover.db`, which the tests and the end-to-end tests use. The records of claims, policies, customers and handlers are JSON columns, and the database is seeded from `data/` when empty, with every claim waiting. It serves the claims queue, each claim in full, policies, a customer's claim history and the handlers. It never returns a customer's contact details, and no code reaches `data/evals/`.
 - The claim workflow: a claim goes from waiting to in progress (`start_claim`), then to decided or, for an approval over $1,000, waiting for sign-off (`decide_claim`). `pay_claim` pays only an approved claim, only its payout, only once, and never over $1,000. That payment is made when a handler signs off (`sign_off_claim`). The backend refuses a second decision or payment, so no claim is decided or paid twice, however often a step is retried.
 - Failed claims: each start counts as an attempt. `release_claim` releases a claim the agent couldn't finish. After its first attempt the claim goes back to waiting, and after its second it is left for a handler (`left_for_handler`). Either way a `problem` step on the claim says what went wrong. A claim left for a handler can still be started by its id.
 - Steps: `add_step` records the agent's tool calls, results, replies and `reading` steps, and `list_steps` returns them in order.
@@ -36,7 +36,7 @@ The database changed with the harness, so after updating from the pilot, run `np
   - The queue (`#/`) shows the number of claims in each of the five states (Waiting, In progress, Waiting for sign-off, Decided, Left for a handler), the agent's to-do list for the latest run, and every claim with its state, decision and payout. The to-do list shows whether the run is running, finished or stopped, when it started, its cap, how many items are done, each item with its status, and the summary when the run ends.
   - The claim page (`#/claims/<id>`) shows the claim in full, its policy and the customer's earlier claims, the agent's decision and payment, what the agent read, and the agent's steps as they happen, with any problem shown as an alert. On a claim waiting for sign-off, a handler chooses their name and signs off, which pays it.
   - The instructions page (`#/instructions`) shows the instructions for running the queue and for working a claim, exactly as the agent receives them, read only.
-- `e2e/`: Playwright tests of the queue, a claim's sign-off and readings, the instructions and the to-do list. They run their own backend on port 8001, with a fresh `e2e/undercover.db`, and their own dashboard on port 5174, so they never touch the dev servers or their data.
+- `e2e/`: Playwright tests of the queue, a claim's sign-off and readings, the instructions and the to-do list. They run their own backend on port 8001, on a fresh SQLite `e2e/undercover.db` even if the shell has `DATABASE_URL`, and their own dashboard on port 5174, so they never touch the dev servers or their data.
 
 ## Running it
 
@@ -47,7 +47,7 @@ The database changed with the harness, so after updating from the pilot, run `np
   - `npm run agent -- CLM-1001` works one claim, including one left for a handler.
 
   A run prints one line per claim as it goes, then its summary. Only one run works at a time: a new run releases any claim left in progress.
-- `npm run reset` deletes the database and seeds it again, with every claim waiting.
+- `npm run reset` seeds the records again, with every claim waiting. On Supabase it drops the `undercover` schema with everything in it and creates it again. On SQLite it deletes the database file. It says where it seeded, never the connection string.
 - `npm run check` runs every check.
 
 ## Not built yet

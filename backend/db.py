@@ -1,67 +1,104 @@
-"""The UnderCover database: SQLite, seeded from the business data in data/."""
+"""The UnderCover database, seeded from the business data in data/.
+
+Supabase Postgres when DATABASE_URL is set, in a schema of its own; SQLite otherwise.
+"""
 
 import json
 import os
-import sqlite3
 from collections.abc import Iterator
-from contextlib import closing
+from functools import cache
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import (
+    JSON,
+    Column,
+    Connection,
+    Engine,
+    Float,
+    Integer,
+    MetaData,
+    NullPool,
+    Table,
+    Text,
+    create_engine,
+    func,
+    insert,
+    make_url,
+    select,
+)
+from sqlalchemy.schema import CreateSchema, DropSchema
+
 DATA = Path(__file__).resolve().parent.parent / "data"
 DEFAULT_PATH = Path(__file__).resolve().parent / "undercover.db"
+SCHEMA = "undercover"
+MAX_CONNECTIONS = 4
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS claims (
-    claim_id TEXT PRIMARY KEY,
-    record TEXT NOT NULL,
-    status TEXT NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    thread_id TEXT,
-    decision TEXT,
-    payout REAL,
-    reasons TEXT,
-    policy_section TEXT,
-    decided_at TEXT,
-    signed_off_by TEXT,
-    signed_off_at TEXT,
-    paid_amount REAL,
-    paid_at TEXT
-);
-CREATE TABLE IF NOT EXISTS policies (
-    policy_id TEXT PRIMARY KEY,
-    record TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS customers (
-    customer_id TEXT PRIMARY KEY,
-    record TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS handlers (
-    handler_id TEXT PRIMARY KEY,
-    record TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS steps (
-    step_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    claim_id TEXT NOT NULL,
-    thread_id TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    text TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS runs (
-    run_id TEXT PRIMARY KEY,
-    started_at TEXT NOT NULL,
-    max_claims INTEGER NOT NULL,
-    status TEXT NOT NULL,
-    todos TEXT NOT NULL,
-    summary TEXT,
-    finished_at TEXT
-);
-CREATE VIEW IF NOT EXISTS queue AS
-SELECT claims.*, json_extract(customers.record, '$.name') AS customer_name
-FROM claims
-JOIN customers ON customers.customer_id = json_extract(claims.record, '$.customer_id');
-"""
+metadata = MetaData()
+
+claims = Table(
+    "claims",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("record", JSON, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("attempts", Integer, nullable=False, default=0),
+    Column("thread_id", Text),
+    Column("decision", Text),
+    Column("payout", Float),
+    Column("reasons", Text),
+    Column("policy_section", Text),
+    Column("decided_at", Text),
+    Column("signed_off_by", Text),
+    Column("signed_off_at", Text),
+    Column("paid_amount", Float),
+    Column("paid_at", Text),
+)
+policies = Table(
+    "policies",
+    metadata,
+    Column("policy_id", Text, primary_key=True),
+    Column("record", JSON, nullable=False),
+)
+customers = Table(
+    "customers",
+    metadata,
+    Column("customer_id", Text, primary_key=True),
+    Column("record", JSON, nullable=False),
+)
+handlers = Table(
+    "handlers",
+    metadata,
+    Column("handler_id", Text, primary_key=True),
+    Column("record", JSON, nullable=False),
+)
+steps = Table(
+    "steps",
+    metadata,
+    Column("step_id", Integer, primary_key=True, autoincrement=True),
+    Column("claim_id", Text, nullable=False),
+    Column("thread_id", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("created_at", Text, nullable=False),
+)
+runs = Table(
+    "runs",
+    metadata,
+    Column("number", Integer, primary_key=True, autoincrement=True),
+    Column("run_id", Text, nullable=False, unique=True),
+    Column("started_at", Text, nullable=False),
+    Column("max_claims", Integer, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("todos", JSON, nullable=False),
+    Column("summary", Text),
+    Column("finished_at", Text),
+)
+
+customer_name = customers.c.record["name"].as_string().label("customer_name")
+queue = select(claims, customer_name).join(
+    customers, customers.c.customer_id == claims.c.record["customer_id"].as_string()
+)
 
 
 def read(name: str) -> Any:
@@ -70,72 +107,105 @@ def read(name: str) -> Any:
 
 
 def path() -> Path:
-    """Return the database file, from UNDERCOVER_DB if set."""
+    """Return the SQLite database file, from UNDERCOVER_DB if set."""
     return Path(os.getenv("UNDERCOVER_DB", str(DEFAULT_PATH)))
 
 
-def connect() -> sqlite3.Connection:
-    """Open the database, with rows that read like dictionaries."""
-    connection = sqlite3.connect(path(), check_same_thread=False)
-    connection.row_factory = sqlite3.Row
-    return connection
+@cache
+def postgres(url: str) -> Engine:
+    """An engine for Supabase: psycopg, our schema, and at most 4 connections."""
+    return create_engine(
+        make_url(url)
+        .set(drivername="postgresql+psycopg")
+        .update_query_dict({"options": f"-c search_path={SCHEMA}"}),
+        pool_size=MAX_CONNECTIONS,
+        max_overflow=0,
+        pool_pre_ping=True,
+    )
 
 
-def database() -> Iterator[sqlite3.Connection]:
+@cache
+def sqlite(file: Path) -> Engine:
+    """An engine for SQLite, with a connection for each request."""
+    return create_engine(
+        f"sqlite:///{file}",
+        poolclass=NullPool,
+        connect_args={"check_same_thread": False},
+    )
+
+
+def engine() -> Engine:
+    """The engine for Supabase if DATABASE_URL is set, or SQLite."""
+    url = os.getenv("DATABASE_URL")
+    return postgres(url) if url else sqlite(path())
+
+
+def where() -> str:
+    """Where the records are, without the connection string and its password."""
+    if os.getenv("DATABASE_URL"):
+        return f"Supabase, schema {SCHEMA}"
+    return str(path())
+
+
+def database() -> Iterator[Connection]:
     """Give a request its own connection, committed when the request succeeds."""
-    with closing(connect()) as connection, connection:
+    with engine().connect() as connection:
         yield connection
+        connection.commit()
 
 
-def records(rows: list[dict[str, Any]], key: str) -> list[tuple[str, str]]:
-    """Pair each record's id with the record as JSON."""
-    return [(row[key], json.dumps(row)) for row in rows]
+def records(rows: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    """Pair each record's id with the record."""
+    return [{key: row[key], "record": row} for row in rows]
 
 
-def seed(connection: sqlite3.Connection) -> None:
+def seed(connection: Connection) -> None:
     """Load the queue, policies, customers and handlers, with every claim waiting."""
-    claims = [
+    queue_records = [
         {key: value for key, value in claim.items() if key != "status"}
         for claim in read("claims.json")
     ]
-    connection.executemany(
-        "INSERT INTO claims (claim_id, record, status) VALUES (?, ?, 'waiting')",
-        records(claims, "claim_id"),
+    connection.execute(
+        insert(claims),
+        [row | {"status": "waiting"} for row in records(queue_records, "claim_id")],
     )
-    connection.executemany(
-        "INSERT INTO policies VALUES (?, ?)",
-        records(read("policies.json"), "policy_id"),
+    connection.execute(insert(policies), records(read("policies.json"), "policy_id"))
+    connection.execute(
+        insert(customers), records(read("customers.json"), "customer_id")
     )
-    connection.executemany(
-        "INSERT INTO customers VALUES (?, ?)",
-        records(read("customers.json"), "customer_id"),
-    )
-    connection.executemany(
-        "INSERT INTO handlers VALUES (?, ?)",
-        records(read("handlers.json"), "handler_id"),
-    )
+    connection.execute(insert(handlers), records(read("handlers.json"), "handler_id"))
 
 
 def setup() -> None:
-    """Create the tables, and seed them if the database is empty."""
-    with closing(connect()) as connection, connection:
-        connection.executescript(SCHEMA)
-        if not connection.execute("SELECT 1 FROM claims").fetchone():
+    """Create the schema and the tables, and seed them if the database is empty."""
+    with engine().begin() as connection:
+        if connection.dialect.name == "postgresql":
+            connection.execute(CreateSchema(SCHEMA, if_not_exists=True))
+        metadata.create_all(connection)
+        if connection.execute(select(claims.c.claim_id).limit(1)).first() is None:
             seed(connection)
 
 
+def count(connection: Connection, table: Table) -> int:
+    return connection.execute(select(func.count()).select_from(table)).scalar_one()
+
+
 def reset() -> str:
-    """Delete the database and seed it again, and say what was seeded."""
-    path().unlink(missing_ok=True)
+    """Delete everything and seed it again, and say what was seeded."""
+    if os.getenv("DATABASE_URL"):
+        with engine().begin() as connection:
+            connection.execute(DropSchema(SCHEMA, cascade=True, if_exists=True))
+    else:
+        path().unlink(missing_ok=True)
     setup()
-    with closing(connect()) as connection:
-        claims, policies, customers, handlers = connection.execute(
-            "SELECT (SELECT COUNT(*) FROM claims), (SELECT COUNT(*) FROM policies),"
-            " (SELECT COUNT(*) FROM customers), (SELECT COUNT(*) FROM handlers)"
-        ).fetchone()
+    with engine().connect() as connection:
+        seeded = {
+            table.name: count(connection, table) for table in metadata.sorted_tables
+        }
     return (
-        f"Seeded {claims} claims, {policies} policies, {customers} customers "
-        f"and {handlers} handlers into {path()}"
+        f"Seeded {seeded['claims']} claims, {seeded['policies']} policies, "
+        f"{seeded['customers']} customers and {seeded['handlers']} handlers "
+        f"into {where()}"
     )
 
 

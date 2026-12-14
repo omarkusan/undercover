@@ -1,6 +1,5 @@
-from contextlib import closing
-
 import pytest
+from sqlalchemy import update
 
 from backend import db
 
@@ -192,10 +191,12 @@ def test_an_unknown_handler_cannot_sign_off(client):
 
 
 def test_a_handler_without_authority_cannot_sign_off(client):
-    with closing(db.connect()) as connection, connection:
+    record = next(h for h in db.read("handlers.json") if h["handler_id"] == "HND-03")
+    with db.engine().begin() as connection:
         connection.execute(
-            "UPDATE handlers SET record = json_set(record,"
-            " '$.can_approve_over_limit', json('false')) WHERE handler_id = 'HND-03'"
+            update(db.handlers)
+            .where(db.handlers.c.handler_id == "HND-03")
+            .values(record=record | {"can_approve_over_limit": False})
         )
     start(client)
     decide(client, payout=1250)

@@ -208,15 +208,15 @@ The dashboard reaches Supabase only through the backend, and the tests never rea
 
 **Success criteria**
 
-- [ ] `uv run pytest backend` passes on SQLite with no change to the existing tests, plus a test that the engine for a Postgres URL uses psycopg, at most 4 connections and the `undercover` search path, without connecting to anything.
-- [ ] `npm run reset` prints that it seeded 25 claims, 50 policies, 49 customers and 3 handlers into Supabase.
-- [ ] Through the Supabase MCP server: the `undercover` schema has the tables `claims`, `policies`, `customers`, `handlers`, `steps` and `runs`. `select status, count(*) from undercover.claims group by status` returns 25 waiting. No new tables are in `public`.
-- [ ] With `npm run dev` running on Supabase:
-  - [ ] `curl -s localhost:8000/api/claims` returns 25 claims, all waiting, CLM-1001 first, and `curl -s localhost:8000/api/claims/CLM-1001` returns Maya Patel's claim.
-  - [ ] Against the backend with curl: start CLM-1002, approve $1,150.00, then try to pay $1,150.00. The payment returns 409. Sign off as HND-01, and the claim is decided and paid, as it is until phase 5. Then `npm run reset`.
-  - [ ] In the browser with the Playwright MCP server, the queue shows 25 claims and the CLM-1001 page loads.
-  - [ ] With the queue open and refreshing, starting the backend adds no more than 4 connections whose user is postgres in `pg_stat_activity`, through the Supabase MCP server.
-- [ ] `npm run check` passes with `.env` moved aside, and I put it back afterwards.
+- [x] `uv run pytest backend` passes on SQLite with no change to the existing tests, apart from the two that wrote to SQLite with raw SQL, which now write through SQLAlchemy, plus a test that the engine for a Postgres URL uses psycopg, at most 4 connections and the `undercover` search path, without connecting to anything.
+- [x] `npm run reset` prints that it seeded 25 claims, 50 policies, 49 customers and 3 handlers into Supabase.
+- [x] Through the Supabase MCP server: the `undercover` schema has the tables `claims`, `policies`, `customers`, `handlers`, `steps` and `runs`. `select status, count(*) from undercover.claims group by status` returns 25 waiting. No new tables are in `public`.
+- [x] With `npm run dev` running on Supabase:
+  - [x] `curl -s localhost:8000/api/claims` returns 25 claims, all waiting, CLM-1001 first, and `curl -s localhost:8000/api/claims/CLM-1001` returns Maya Patel's claim.
+  - [x] Against the backend with curl: start CLM-1002, approve $1,150.00, then try to pay $1,150.00. The payment returns 409. Sign off as HND-01, and the claim is decided and paid, as it is until phase 5. Then `npm run reset`.
+  - [x] In the browser with the Playwright MCP server, the queue shows 25 claims and the CLM-1001 page loads.
+  - [x] With the queue open and refreshing, starting the backend adds no more than 4 connections whose user is postgres in `pg_stat_activity`, through the Supabase MCP server. (It held 4, through Supavisor, with 30 requests at once.)
+- [x] `npm run check` passes with `.env` moved aside, and I put it back afterwards.
 
 ## Phase 4: The claim agent as a graph, with its progress saved
 

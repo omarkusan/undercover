@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
 // The end-to-end tests run their own backend and dashboard, on ports of their
-// own and with a database seeded fresh for each run, so they never touch the
-// dev servers or their data.
+// own and with a SQLite database seeded fresh for each run, so they never touch
+// the dev servers or their data, even when the shell has DATABASE_URL.
 const backend = "http://127.0.0.1:8001";
 const dashboard = "http://localhost:5174";
 
@@ -16,7 +16,7 @@ export default defineConfig({
       command:
         "uv run -m backend.db && uv run -m uvicorn backend.main:app --port 8001",
       url: `${backend}/api/health`,
-      env: { UNDERCOVER_DB: "e2e/undercover.db" },
+      env: { UNDERCOVER_DB: "e2e/undercover.db", DATABASE_URL: "" },
     },
     {
       command: "npx vite dashboard --port 5174 --strictPort",

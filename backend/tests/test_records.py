@@ -1,7 +1,7 @@
 import json
-from contextlib import closing
 
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from backend import db
 from backend.main import app
@@ -82,8 +82,8 @@ def test_startup_seeds_an_empty_database(tmp_path, monkeypatch):
 
 
 def test_reset_seeds_again(client):
-    with closing(db.connect()) as connection, connection:
-        connection.execute("UPDATE claims SET status = 'decided'")
+    with db.engine().begin() as connection:
+        connection.execute(update(db.claims).values(status="decided"))
     assert db.reset().startswith(
         "Seeded 25 claims, 50 policies, 49 customers and 3 handlers into "
     )
