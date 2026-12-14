@@ -117,7 +117,14 @@ def record_step(
 
 
 def record_payment(connection: Connection, claim_id: str, amount: float) -> None:
-    update_claim(connection, claim_id, paid_amount=amount, paid_at=now())
+    """Pay a claim, which leaves nothing more to do on it."""
+    update_claim(
+        connection, claim_id, status="decided", paid_amount=amount, paid_at=now()
+    )
+
+
+def cents(amount: float) -> int:
+    return round(amount * 100)
 
 
 class Start(BaseModel):
@@ -179,6 +186,23 @@ class PayoutClaim(BaseModel):
     benefit: payout.Benefit
     lines: list[payout.Line]
     paid_by_others: float = Field(ge=0)
+
+
+def same_decision(claim: dict[str, Any], decision: Decision) -> bool:
+    """Whether a decision repeats the one already recorded on the claim."""
+    return claim["decision"] == decision.decision and cents(claim["payout"]) == cents(
+        decision.payout
+    )
+
+
+def status_after(decision: Decision) -> str:
+    """An approval stays in progress until it's paid, after a sign-off if over the
+    limit. A decline or a referral leaves nothing more to do."""
+    if decision.decision != "approve":
+        return "decided"
+    if decision.payout > payout.APPROVAL_LIMIT:
+        return "waiting_for_sign_off"
+    return "in_progress"
 
 
 @app.get("/api/health", operation_id="health")
@@ -271,6 +295,10 @@ def start_claim(claim_id: str, start: Start, connection: Database) -> dict[str, 
     claim = find_claim(connection, claim_id)
     if claim["status"] not in {"waiting", "in_progress", "left_for_handler"}:
         raise refuse(f"{claim_id} is {STATES[claim['status']]}, so it can't be started")
+    if claim["decision"] is not None:
+        raise refuse(f"{claim_id} already has a decision, so it can't be started")
+    if claim["status"] == "in_progress" and claim["thread_id"] == start.thread_id:
+        return claim
     update_claim(
         connection,
         claim_id,
@@ -291,6 +319,8 @@ def release_claim(
         raise refuse(
             f"{claim_id} is {STATES[claim['status']]}, so there is nothing to release"
         )
+    if claim["decision"] is not None:
+        raise refuse(f"{claim_id} already has a decision, so it can't be released")
     if claim["attempts"] < MAX_ATTEMPTS:
         status, outcome = "waiting", "Back in the queue for another try."
     else:
@@ -329,15 +359,19 @@ def decide_claim(
 ) -> dict[str, Any]:
     """Record the decision on a claim in progress: approve, decline or refer."""
     claim = find_claim(connection, claim_id)
+    if claim["decision"] is not None:
+        if same_decision(claim, decision):
+            return claim
+        raise refuse(
+            f"{claim_id} has already been decided ({claim['decision']}, payout "
+            f"{money(claim['payout'])}), so it can't be decided again"
+        )
     if claim["status"] != "in_progress":
         raise refuse(f"{claim_id} is {STATES[claim['status']]}, so it can't be decided")
-    over_limit = (
-        decision.decision == "approve" and decision.payout > payout.APPROVAL_LIMIT
-    )
     update_claim(
         connection,
         claim_id,
-        status="waiting_for_sign_off" if over_limit else "decided",
+        status=status_after(decision),
         decision=decision.decision,
         payout=decision.payout,
         reasons=decision.reasons,
@@ -354,13 +388,15 @@ def pay_claim(claim_id: str, payment: Payment, connection: Database) -> dict[str
     if claim["decision"] != "approve":
         raise refuse(f"{claim_id} isn't approved, so it can't be paid")
     if claim["paid_amount"] is not None:
+        if cents(payment.amount) == cents(claim["paid_amount"]):
+            return claim
         raise refuse(f"{claim_id} has already been paid {money(claim['paid_amount'])}")
-    if round(payment.amount, 2) != round(claim["payout"], 2):
+    if cents(payment.amount) != cents(claim["payout"]):
         raise refuse(
             f"The payment must be the approved payout of {money(claim['payout'])}"
         )
     limit = payout.APPROVAL_LIMIT
-    if claim["payout"] > limit:
+    if claim["payout"] > limit and claim["signed_off_by"] is None:
         raise refuse(
             f"A payment over {money(limit)} needs a handler's sign-off, "
             f"which releases it. {claim_id} is waiting for sign-off, "

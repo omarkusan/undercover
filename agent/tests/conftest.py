@@ -1,7 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
+from langgraph.checkpoint.memory import InMemorySaver
 
-from agent import main
+from agent import graph, tools
 from backend import db
 from backend.main import app
 
@@ -23,7 +24,16 @@ def no_secrets(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_waiting(monkeypatch):
     """Retry at once, so tests of failures run fast."""
-    monkeypatch.setattr(main, "RETRY_DELAY", 0)
+    monkeypatch.setattr(graph, "RETRY_DELAY", 0)
+
+
+@pytest.fixture(autouse=True)
+def saved_progress(monkeypatch):
+    """One in-memory checkpointer, shared by every claim graph the test builds,
+    as each run of the agent finds the same checkpoints in Supabase."""
+    saver = InMemorySaver()
+    monkeypatch.setattr(graph, "checkpointer", lambda: saver)
+    return saver
 
 
 @pytest.fixture
@@ -31,5 +41,5 @@ def client(tmp_path, monkeypatch):
     """The backend with its own freshly seeded database, which the agent calls."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "undercover.db"))
     db.setup()
-    monkeypatch.setattr(main, "backend", lambda: TestClient(app))
+    monkeypatch.setattr(tools, "backend", lambda: TestClient(app))
     return TestClient(app)

@@ -243,3 +243,41 @@ def test_the_command_line_runs_the_queue(client, monkeypatch, capsys):
     cli.main(["--cap", "0"])
     assert caps == [5, 3, 25]
     assert capsys.readouterr().out == "Done.\nDone.\nDone.\nNo claims to work.\n"
+
+
+def test_ctrl_c_stops_the_run_at_once(monkeypatch, capsys):
+    def stopped(futures, timeout):
+        raise KeyboardInterrupt
+
+    def exit_now(code):
+        raise SystemExit(code)
+
+    flushed = []
+    monkeypatch.setattr(cli, "main", lambda args: None)
+    monkeypatch.setattr(cli, "wait", stopped)
+    monkeypatch.setattr(cli.os, "_exit", exit_now)
+    monkeypatch.setattr(main, "flush_traces", lambda: flushed.append(1))
+    with pytest.raises(SystemExit) as stop:
+        cli.start(["--cap", "1"])
+    assert stop.value.code == 130
+    assert flushed == [1]
+    assert capsys.readouterr().out == (
+        "Stopped. The next run carries on from where this one got to.\n"
+    )
+
+
+def test_the_command_line_sends_its_traces_when_it_ends(monkeypatch):
+    flushed = []
+    monkeypatch.setattr(cli, "main", lambda args: None)
+    monkeypatch.setattr(main, "flush_traces", lambda: flushed.append(1))
+    cli.start([])
+    assert flushed == [1]
+
+
+def test_an_error_in_the_run_reaches_the_command_line(monkeypatch):
+    def fails(args):
+        raise TimeoutError("The model took too long.")
+
+    monkeypatch.setattr(cli, "main", fails)
+    with pytest.raises(TimeoutError):
+        cli.start([])

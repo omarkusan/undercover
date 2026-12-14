@@ -1,8 +1,8 @@
 import httpx
 from fastapi.testclient import TestClient
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
-from agent import main
+from agent import graph, main, tools
 from agent.tests.stubs import call, decision, reads, stub
 from backend.main import app
 
@@ -71,7 +71,7 @@ def test_a_claim_agent_that_stops_without_deciding_is_released(client):
 def test_a_claim_agent_going_round_in_circles_is_stopped(client):
     model = stub(*[call("get_claim", claim_id="CLM-1001") for _ in range(40)])
     main.work("CLM-1001", model)
-    assert len(model.received) == main.MAX_MODEL_CALLS
+    assert len(model.received) == graph.MAX_MODEL_CALLS
     assert claim(client)["status"] == "waiting"
 
 
@@ -80,34 +80,40 @@ def test_a_tool_call_that_fails_once_is_tried_again(client, monkeypatch):
 
     class Flaky(TestClient):
         def get(self, url, **kwargs):
-            if url == "/api/claims/CLM-1001" and failures:
+            if url == "/api/policies/POL-2001" and failures:
                 raise failures.pop()
             return super().get(url, **kwargs)
 
-    monkeypatch.setattr(main, "backend", lambda: Flaky(app))
+    monkeypatch.setattr(tools, "backend", lambda: Flaky(app))
     model = stub(*reads(), decision("decline", 0), AIMessage(content="Declined."))
     assert main.work("CLM-1001", model) == "CLM-1001: decline, payout $0.00."
     assert not failures
-    assert kinds(client)[:2] == ["tool_call", "tool_result"]
+    steps = client.get("/api/claims/CLM-1001/steps").json()
+    policy_steps = [step for step in steps if step["text"].startswith("get_policy")]
+    assert [step["kind"] for step in policy_steps] == ["tool_call", "tool_result"]
     assert claim(client)["attempts"] == 1
 
 
-def test_a_claim_decided_before_a_failure_is_never_decided_again(client):
+def test_a_claim_that_fails_after_its_decision_is_carried_on_not_released(client):
     model = stub(*reads(), decision("approve", 420.0), *timeouts(4))
     assert main.work("CLM-1001", model) == (
-        "CLM-1001: approve, payout $420.00, not paid."
+        "CLM-1001: approve, payout $420.00, not paid yet."
+        " The next run carries on with it."
     )
-    decided = claim(client)
-    assert decided["status"] == "decided"
-    assert decided["paid_amount"] is None
+    approved = claim(client)
+    assert approved["status"] == "in_progress"
+    assert approved["paid_amount"] is None
     assert "problem" not in kinds(client)
 
-    again = stub(decision("decline", 0), AIMessage(content="Declined."))
-    assert main.work("CLM-1001", again) == (
-        "CLM-1001: approve, payout $420.00, not paid."
-    )
-    assert again.received == []
-    assert claim(client) == decided
+    again = stub(decision("decline", 0), AIMessage(content="Approved $420.00."))
+    assert main.work("CLM-1001", again) == "CLM-1001: approve, payout $420.00, paid."
+    paid = claim(client)
+    assert paid["decision"] == "approve"
+    assert paid["paid_amount"] == 420.0
+    assert paid["attempts"] == 1
+    assert paid["thread_id"] == approved["thread_id"]
+    [refusal] = [m for m in again.received[-1] if isinstance(m, ToolMessage)][-1:]
+    assert "can't be decided again" in refusal.text
 
 
 def test_the_line_for_each_way_a_claim_can_end():
@@ -118,5 +124,10 @@ def test_the_line_for_each_way_a_claim_can_end():
     )
     paid = approved | {"status": "decided", "payout": 420.0, "paid_amount": 420.0}
     assert main.outcome(paid, "") == "CLM-1002: approve, payout $420.00, paid."
+    unpaid = approved | {"status": "in_progress", "payout": 420.0}
+    assert main.outcome(unpaid, "") == (
+        "CLM-1002: approve, payout $420.00, not paid yet."
+        " The next run carries on with it."
+    )
     referred = base | {"status": "decided", "decision": "refer", "payout": 0.0}
     assert main.outcome(referred, "") == "CLM-1002: refer, payout $0.00."

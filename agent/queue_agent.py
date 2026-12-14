@@ -8,6 +8,7 @@ from langchain.agents import AgentState, create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
     ModelCallLimitMiddleware,
+    ModelRetryMiddleware,
     hook_config,
 )
 from langchain.tools import ToolRuntime
@@ -16,9 +17,12 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from langchain_core.tools import tool
 from langgraph.runtime import Runtime
 
-from agent import main
+from agent import graph, main, tools
 
 STOPPED = "The run working this claim stopped before the claim was decided."
+STOPPED_RUN = (
+    "This run stopped before it finished. The next run carried on with its claims."
+)
 
 
 @dataclass
@@ -37,7 +41,7 @@ class Todo(TypedDict):
 
 def waiting() -> list[dict[str, Any]]:
     """The waiting claims, in queue order."""
-    with main.backend() as client:
+    with tools.backend() as client:
         claims = client.get("/api/claims").raise_for_status().json()
     return [claim for claim in claims if claim["status"] == "waiting"]
 
@@ -56,7 +60,7 @@ def list_waiting_claims() -> str:
 @tool
 def write_todos(todos: list[Todo], runtime: ToolRuntime[QueueRun]) -> str:
     """Write your to-do list for this run, replacing the whole list."""
-    with main.backend() as client:
+    with tools.backend() as client:
         response = client.put(
             f"/api/runs/{runtime.context.run_id}/todos", json={"todos": todos}
         )
@@ -67,7 +71,7 @@ def write_todos(todos: list[Todo], runtime: ToolRuntime[QueueRun]) -> str:
 def work_claim(claim_id: str, runtime: ToolRuntime[QueueRun]) -> str:
     """Hand a waiting claim to a fresh claim agent, and get one line on how it ended."""
     run = runtime.context
-    with main.backend() as client:
+    with tools.backend() as client:
         response = client.get(f"/api/claims/{claim_id}")
     if response.is_error:
         return response.text
@@ -111,15 +115,53 @@ class CheckForMissedClaims(AgentMiddleware[AgentState[Any], QueueRun, Any]):
         return {"messages": [HumanMessage(reminder)], "jump_to": "model"}
 
 
-def release_stopped_claims(run_id: str) -> None:
-    """Release any claim that a stopped run left in progress."""
-    with main.backend() as client:
-        for claim in client.get("/api/claims").raise_for_status().json():
-            if claim["status"] == "in_progress":
-                client.post(
-                    f"/api/claims/{claim['claim_id']}/release",
-                    json={"thread_id": run_id, "problem": STOPPED},
-                ).raise_for_status()
+def close_stopped_run() -> None:
+    """Close the last run as stopped if it never finished."""
+    with tools.backend() as client:
+        latest = client.get("/api/runs/latest").raise_for_status().json()
+    if latest and latest["status"] == "running":
+        finish(latest["run_id"], "stopped", STOPPED_RUN)
+
+
+def carry_on_stopped_claims(run_id: str) -> list[str]:
+    """Carry on with each claim in progress that has saved progress, and return
+    their lines. Release any claim in progress without it."""
+    with tools.backend() as client:
+        claims = client.get("/api/claims").raise_for_status().json()
+    lines = []
+    for summary in claims:
+        if summary["status"] != "in_progress":
+            continue
+        claim = main.get_claim(summary["claim_id"])
+        if main.has_saved_progress(claim):
+            lines.append(main.work(claim["claim_id"]))
+            print(lines[-1], flush=True)
+            continue
+        with tools.backend() as client:
+            client.post(
+                f"/api/claims/{claim['claim_id']}/release",
+                json={"thread_id": run_id, "problem": STOPPED},
+            ).raise_for_status()
+    return lines
+
+
+def retry_model() -> ModelRetryMiddleware:
+    """Try a failed model call again up to 3 times, then raise the error."""
+    return ModelRetryMiddleware(
+        max_retries=3, initial_delay=graph.RETRY_DELAY, on_failure="error"
+    )
+
+
+def task(max_claims: int, carried_on: list[str]) -> str:
+    """The queue agent's task, naming any claims the run carried on with."""
+    text = f"Work the waiting claims. This run is capped at {max_claims} claims."
+    if not carried_on:
+        return text
+    lines = "\n".join(carried_on)
+    return (
+        f"{text}\n\nBefore you started, this run carried on with claims that an"
+        f" earlier run left unfinished. Mention them in your summary:\n{lines}"
+    )
 
 
 def show(message: BaseMessage) -> None:
@@ -131,7 +173,7 @@ def show(message: BaseMessage) -> None:
 
 
 def finish(run_id: str, status: str, summary: str) -> None:
-    with main.backend() as client:
+    with tools.backend() as client:
         client.post(
             f"/api/runs/{run_id}/finish", json={"status": status, "summary": summary}
         ).raise_for_status()
@@ -140,14 +182,15 @@ def finish(run_id: str, status: str, summary: str) -> None:
 def run_queue(max_claims: int, llm: BaseChatModel | None = None) -> str:
     """Work up to max_claims waiting claims in one run, and return its summary."""
     run = QueueRun(run_id=str(uuid4()), max_claims=max_claims)
-    release_stopped_claims(run.run_id)
-    with main.backend() as client:
+    close_stopped_run()
+    with tools.backend() as client:
         parts = client.get("/api/instructions").raise_for_status().json()
         client.post(
             "/api/runs", json={"run_id": run.run_id, "max_claims": max_claims}
         ).raise_for_status()
+    carried_on = carry_on_stopped_claims(run.run_id)
     middleware: list[AgentMiddleware[Any, Any, Any]] = [
-        main.retry_model(),
+        retry_model(),
         ModelCallLimitMiddleware(run_limit=5 * max_claims + 10, exit_behavior="end"),
         CheckForMissedClaims(),
     ]
@@ -158,11 +201,10 @@ def run_queue(max_claims: int, llm: BaseChatModel | None = None) -> str:
         middleware=middleware,
         context_schema=QueueRun,
     )
-    task = f"Work the waiting claims. This run is capped at {max_claims} claims."
     summary = ""
     try:
         for update in agent.stream(
-            {"messages": [{"role": "user", "content": task}]},
+            {"messages": [{"role": "user", "content": task(max_claims, carried_on)}]},
             context=run,
             stream_mode="updates",
         ):

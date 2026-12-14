@@ -8,10 +8,14 @@ npm passes .env, as `uv run --env-file .env -m agent`.
 """
 
 import argparse
+import os
 import sys
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from agent import main as agent
 from agent import queue_agent
+
+STOPPED = "Stopped. The next run carries on from where this one got to."
 
 
 def waiting_count() -> int:
@@ -43,8 +47,20 @@ def main(args: list[str]) -> None:
     print(queue_agent.run_queue(max_claims), flush=True)
 
 
-if __name__ == "__main__":
+def start(args: list[str]) -> None:
+    """Run the command line on a thread of its own, so that Ctrl-C stops it at once,
+    as a crash would. The next run carries on from the last step the agent saved."""
+    run = ThreadPoolExecutor(max_workers=1).submit(main, args)
     try:
-        main(sys.argv[1:])
-    finally:
+        while not wait([run], timeout=0.5).done:
+            pass
+    except KeyboardInterrupt:
+        print(STOPPED, flush=True)
         agent.flush_traces()
+        os._exit(130)  # the agent's threads can't be interrupted, so end them all
+    agent.flush_traces()
+    run.result()
+
+
+if __name__ == "__main__":
+    start(sys.argv[1:])

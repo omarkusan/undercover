@@ -1,0 +1,152 @@
+"""The claim agent: a hand-written LangGraph graph, with its progress saved after every
+step by LangGraph's Postgres checkpointer."""
+
+import os
+from dataclasses import dataclass
+from functools import cache
+from typing import Annotated, Any, TypedDict
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, AnyMessage, SystemMessage
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.prebuilt import ToolNode
+from langgraph.runtime import Runtime
+from langgraph.types import RetryPolicy
+from psycopg import Connection
+from psycopg.rows import DictRow, dict_row
+from psycopg_pool import ConnectionPool
+
+from agent import tools
+
+RETRY_DELAY = 2.0
+MAX_MODEL_CALLS = 30
+SCHEMA = "undercover"
+MAX_CONNECTIONS = 4
+
+
+class ClaimState(TypedDict):
+    """What the graph keeps for one claim."""
+
+    messages: Annotated[list[AnyMessage], add_messages]
+    claim_id: str
+    thread_id: str
+    model_calls: int
+    status: str
+    decision: str | None
+    payout: float | None
+
+
+@dataclass
+class ClaimContext:
+    """What each run of the graph is given: the model and the claim instructions."""
+
+    model: BaseChatModel
+    instructions: str
+
+
+def start(state: ClaimState) -> dict[str, Any]:
+    """Start the claim in the backend under this thread."""
+    with tools.backend() as client:
+        client.post(
+            f"/api/claims/{state['claim_id']}/start",
+            json={"thread_id": state["thread_id"]},
+        ).raise_for_status()
+    return {}
+
+
+def agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
+    """Call the model with the claim instructions and the conversation so far."""
+    model = runtime.context.model.bind_tools(tools.TOOLS)
+    system = SystemMessage(runtime.context.instructions)
+    reply = model.invoke([system, *state["messages"]])
+    return {"messages": [reply], "model_calls": state["model_calls"] + 1}
+
+
+def check(state: ClaimState) -> dict[str, Any]:
+    """Read the claim back from the backend: its status, decision and payout."""
+    with tools.backend() as client:
+        response = client.get(f"/api/claims/{state['claim_id']}")
+    claim = response.raise_for_status().json()
+    return {
+        "status": claim["status"],
+        "decision": claim["decision"],
+        "payout": claim["payout"],
+    }
+
+
+def pay(state: ClaimState) -> dict[str, Any]:
+    """Pay the approved payout through the backend."""
+    with tools.backend() as client:
+        response = client.post(
+            f"/api/claims/{state['claim_id']}/payment",
+            json={"amount": state["payout"]},
+        )
+    return {"status": response.raise_for_status().json()["status"]}
+
+
+def after_agent(state: ClaimState) -> str:
+    """Run the tools the model asked for, within its model calls, or check the claim."""
+    last = state["messages"][-1]
+    asked_for_tools = isinstance(last, AIMessage) and last.tool_calls
+    if asked_for_tools and state["model_calls"] < MAX_MODEL_CALLS:
+        return "tools"
+    return "check"
+
+
+def after_check(state: ClaimState) -> str:
+    """Pay an approval that the backend has left in progress for its payment."""
+    if state["decision"] == "approve" and state["status"] == "in_progress":
+        return "pay"
+    return END
+
+
+def build(checkpointer: BaseCheckpointSaver[Any]) -> CompiledStateGraph[Any, Any]:
+    """The claim graph, saving its progress with the checkpointer."""
+    model_retry = RetryPolicy(
+        max_attempts=4, initial_interval=RETRY_DELAY, jitter=False, retry_on=Exception
+    )
+    backend_retry = RetryPolicy(
+        max_attempts=3, initial_interval=RETRY_DELAY, jitter=False
+    )
+    builder = StateGraph(ClaimState, context_schema=ClaimContext)
+    builder.add_node("start", start, retry_policy=backend_retry)
+    builder.add_node("agent", agent, retry_policy=model_retry)
+    builder.add_node("tools", ToolNode(tools.TOOLS), retry_policy=backend_retry)
+    builder.add_node("check", check, retry_policy=backend_retry)
+    builder.add_node("pay", pay, retry_policy=backend_retry)
+
+    builder.add_edge(START, "start")
+    builder.add_edge("start", "agent")
+    builder.add_conditional_edges("agent", after_agent, ["tools", "check"])
+    builder.add_edge("tools", "agent")
+    builder.add_conditional_edges("check", after_check, ["pay", END])
+    builder.add_edge("pay", END)
+    return builder.compile(checkpointer=checkpointer)
+
+
+@cache
+def pool(url: str) -> ConnectionPool[Connection[DictRow]]:
+    """At most 4 connections to Supabase, with the lab's settings, in our schema."""
+    return ConnectionPool(
+        url,
+        min_size=1,
+        max_size=MAX_CONNECTIONS,
+        open=True,
+        kwargs={
+            "autocommit": True,
+            "prepare_threshold": 0,
+            "row_factory": dict_row,
+            "options": f"-c search_path={SCHEMA}",
+        },
+    )
+
+
+def checkpointer() -> BaseCheckpointSaver[Any]:
+    """LangGraph's Postgres checkpointer, with its tables set up if they're missing."""
+    saver = PostgresSaver(pool(os.environ["DATABASE_URL"]))
+    saver.setup()
+    return saver

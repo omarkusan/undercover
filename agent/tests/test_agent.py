@@ -4,53 +4,65 @@ from types import SimpleNamespace
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 
-from agent import main
+from agent import graph, main, tools
 from agent.tests.stubs import call, decision, reads, stub
 
 cli = importlib.import_module("agent.__main__")
 
 
-def test_an_approval_within_the_limit_is_paid(client):
+def nodes_run(saver, thread_id="thread-1"):
+    """The nodes the claim's graph ran, in order, from its saved progress."""
+    config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
+    history = graph.build(saver).get_state_history(config)
+    return [node for snapshot in reversed(list(history)) for node in snapshot.next]
+
+
+def test_an_approval_within_the_limit_is_paid_by_the_pay_step(client, saved_progress):
     model = stub(
         *reads(),
         decision("approve", 420.0),
-        call("pay_claim", claim_id="CLM-1001", amount=420.0),
-        AIMessage(content="Approved and paid $420.00."),
+        AIMessage(content="Approved $420.00."),
     )
-    assert main.run("CLM-1001", "thread-1", model) == "Approved and paid $420.00."
+    assert main.run("CLM-1001", "thread-1", model) == "Approved $420.00."
     claim = client.get("/api/claims/CLM-1001").json()
     assert claim["status"] == "decided"
     assert claim["thread_id"] == "thread-1"
     assert claim["paid_amount"] == 420.0
+    assert nodes_run(saved_progress)[-2:] == ["check", "pay"]
     steps = client.get("/api/claims/CLM-1001/steps").json()
     assert [step["kind"] for step in steps] == [
-        *["tool_call", "tool_result"] * 5,
+        *["tool_call", "tool_result"] * 4,
         "message",
     ]
     assert steps[0]["text"] == 'get_claim {"claim_id": "CLM-1001"}'
     assert steps[1]["text"].startswith('get_claim returned {"claim_id":"CLM-1001"')
-    assert steps[-1]["text"] == "Approved and paid $420.00."
+    assert steps[-1]["text"] == "Approved $420.00."
     assert {step["thread_id"] for step in steps} == {"thread-1"}
 
 
-def test_the_payment_is_blocked_when_the_agent_pays_over_the_limit(client):
+def test_the_claim_agent_cannot_pay(client):
+    assert "pay_claim" not in {tool.name for tool in tools.TOOLS}
     model = stub(
-        *reads(),
-        decision("approve", 1250.0),
-        call("pay_claim", claim_id="CLM-1001", amount=1250.0),
-        AIMessage(content="Approved $1,250.00."),
+        call("pay_claim", claim_id="CLM-1001", amount=420.0),
+        AIMessage(content="I can't pay."),
     )
+    main.run("CLM-1001", "thread-1", model)
+    [result] = [m for m in model.received[-1] if isinstance(m, ToolMessage)]
+    assert result.text.startswith("Error: pay_claim is not a valid tool")
+    assert client.get("/api/claims/CLM-1001").json()["paid_amount"] is None
+
+
+def test_an_approval_over_the_limit_waits_for_a_sign_off_unpaid(client):
+    model = stub(*reads(), decision("approve", 1250.0), AIMessage(content="Held."))
     main.run("CLM-1001", "thread-1", model)
     claim = client.get("/api/claims/CLM-1001").json()
     assert claim["status"] == "waiting_for_sign_off"
     assert claim["paid_amount"] is None
-    payment_result = model.received[-1][-1]
-    assert isinstance(payment_result, ToolMessage)
-    assert "needs a handler's sign-off" in payment_result.text
 
 
-def test_a_decline_pays_nothing(client):
+def test_a_decline_pays_nothing_and_never_reaches_the_pay_step(client, saved_progress):
     model = stub(*reads(), decision("decline", 0), AIMessage(content="Declined."))
     main.run("CLM-1001", "thread-1", model)
     claim = client.get("/api/claims/CLM-1001").json()
@@ -58,6 +70,13 @@ def test_a_decline_pays_nothing(client):
     assert claim["decision"] == "decline"
     assert claim["payout"] == 0
     assert claim["paid_amount"] is None
+    assert "pay" not in nodes_run(saved_progress)
+    assert nodes_run(saved_progress)[-1] == "check"
+
+
+def test_the_graph_has_the_nodes_of_the_claim_agent(saved_progress):
+    nodes = set(graph.build(saved_progress).get_graph().nodes)
+    assert nodes == {"__start__", "start", "agent", "tools", "check", "pay", "__end__"}
 
 
 def test_the_agent_works_from_the_instructions_the_backend_serves(client):

@@ -43,10 +43,30 @@ def test_a_claim_in_progress_can_be_started_again(client):
 
 def test_a_decided_claim_cannot_be_started(client):
     start(client)
-    decide(client)
-    response = start(client)
+    decide(client, decision="decline", payout=0)
+    response = start(client, thread_id="thread-2")
     assert response.status_code == 409
     assert response.json()["detail"] == "CLM-1001 is decided, so it can't be started"
+
+
+def test_an_approval_waiting_to_be_paid_cannot_be_started(client):
+    start(client)
+    approved = decide(client).json()
+    for thread_id in ("thread-1", "thread-2"):
+        response = start(client, thread_id=thread_id)
+        assert response.status_code == 409
+        assert response.json()["detail"] == (
+            "CLM-1001 already has a decision, so it can't be started"
+        )
+    assert client.get("/api/claims/CLM-1001").json() == approved
+
+
+def test_starting_again_under_the_same_thread_is_the_same_attempt(client):
+    start(client)
+    claim = start(client).json()
+    assert claim["status"] == "in_progress"
+    assert claim["thread_id"] == "thread-1"
+    assert claim["attempts"] == 1
 
 
 def test_steps_come_back_in_order(client):
@@ -74,21 +94,24 @@ def test_a_step_needs_a_known_kind(client):
     assert response.status_code == 422
 
 
-def test_approving_within_the_limit_decides_the_claim(client):
+def test_an_approval_within_the_limit_stays_in_progress_until_it_is_paid(client):
     start(client)
     claim = decide(client).json()
-    assert claim["status"] == "decided"
+    assert claim["status"] == "in_progress"
     assert claim["decision"] == "approve"
     assert claim["payout"] == 420.0
     assert claim["reasons"] == "The delay was covered."
     assert claim["policy_section"] == "Section 3, Trip Delay"
     assert claim["decided_at"]
     assert claim["paid_amount"] is None
+    paid = pay(client, 420).json()
+    assert paid["status"] == "decided"
+    assert paid["paid_amount"] == 420.0
 
 
 @pytest.mark.parametrize(
     ("payout", "status"),
-    [(1000.0, "decided"), (1000.01, "waiting_for_sign_off")],
+    [(1000.0, "in_progress"), (1000.01, "waiting_for_sign_off")],
 )
 def test_the_approval_limit(client, payout, status):
     start(client)
@@ -108,6 +131,32 @@ def test_invalid_decisions_are_refused(client):
     assert decide(client, decision="maybe").status_code == 422
     assert decide(client, decision="decline", payout=50).status_code == 422
     assert decide(client, payout=-1).status_code == 422
+
+
+def test_a_repeat_of_the_decision_returns_the_claim_unchanged(client):
+    start(client)
+    approved = decide(client).json()
+    again = decide(client)
+    assert again.status_code == 200
+    assert again.json() == approved
+    start(client, claim_id="CLM-1002")
+    held = decide(client, payout=1250, claim_id="CLM-1002").json()
+    assert decide(client, payout=1250, claim_id="CLM-1002").json() == held
+
+
+@pytest.mark.parametrize(
+    ("decision", "payout"), [("decline", 0), ("refer", 0), ("approve", 400.0)]
+)
+def test_a_different_decision_on_a_decided_claim_is_refused(client, decision, payout):
+    start(client)
+    approved = decide(client).json()
+    response = decide(client, decision=decision, payout=payout)
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "CLM-1001 has already been decided (approve, payout $420.00),"
+        " so it can't be decided again"
+    )
+    assert client.get("/api/claims/CLM-1001").json() == approved
 
 
 def test_only_a_claim_in_progress_can_be_decided(client):
@@ -134,11 +183,21 @@ def test_a_payment_must_be_the_approved_payout(client):
     )
 
 
-def test_a_claim_is_paid_once(client):
+def test_a_repeat_payment_returns_the_claim_paid_once(client):
+    start(client)
+    decide(client)
+    paid = pay(client, 420).json()
+    again = pay(client, 420)
+    assert again.status_code == 200
+    assert again.json() == paid
+    assert again.json()["paid_amount"] == 420.0
+
+
+def test_a_claim_is_never_paid_a_different_amount_after_its_payment(client):
     start(client)
     decide(client)
     pay(client, 420)
-    response = pay(client, 420)
+    response = pay(client, 400)
     assert response.status_code == 409
     assert response.json()["detail"] == "CLM-1001 has already been paid $420.00"
 
@@ -171,7 +230,7 @@ def test_a_sign_off_pays_the_claim(client):
     assert claim["signed_off_by"] == "HND-01"
     assert claim["signed_off_at"]
     assert claim["paid_amount"] == 1250.0
-    assert pay(client, 1250).status_code == 409
+    assert pay(client, 1250).json() == claim
 
 
 def test_only_a_claim_waiting_for_sign_off_can_be_signed_off(client):
@@ -180,7 +239,7 @@ def test_only_a_claim_waiting_for_sign_off_can_be_signed_off(client):
     response = sign_off(client)
     assert response.status_code == 409
     assert response.json()["detail"] == (
-        "CLM-1001 is decided, so there is nothing to sign off"
+        "CLM-1001 is in progress, so there is nothing to sign off"
     )
 
 
@@ -226,7 +285,7 @@ def release(client, claim_id="CLM-1001", problem="TimeoutError: too slow"):
 def test_start_counts_the_attempts(client):
     assert client.get("/api/claims/CLM-1001").json()["attempts"] == 0
     start(client)
-    assert start(client).json()["attempts"] == 2
+    assert start(client, thread_id="thread-2").json()["attempts"] == 2
 
 
 def test_a_claim_released_after_one_attempt_goes_back_in_the_queue(client):
@@ -260,10 +319,13 @@ def test_only_a_claim_in_progress_can_be_released(client):
         "CLM-1001 is waiting, so there is nothing to release"
     )
     start(client)
-    decide(client)
-    assert release(client).status_code == 409
-    claim = client.get("/api/claims/CLM-1001").json()
-    assert claim["status"] == "decided"
+    decided = decide(client).json()
+    response = release(client)
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "CLM-1001 already has a decision, so it can't be released"
+    )
+    assert client.get("/api/claims/CLM-1001").json() == decided
     assert client.get("/api/claims/CLM-1001/steps").json() == []
 
 

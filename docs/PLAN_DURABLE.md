@@ -236,30 +236,33 @@ The dashboard reaches Supabase only through the backend, and the tests never rea
   4. gives the queue agent its task, which names the claims carried on and their lines, so the summary can mention them
 - The claim instructions: the agent no longer pays. Once it records an approval, UnderCover's system pays it, after a handler's sign-off when the payout is over $1,000.00. The queue instructions: a claim whose line says the next run carries on with it stays `to_do` and is named in the summary, and claims carried on at the start of the run are mentioned too.
 
+- Added during the build: the command line runs the run on a thread of its own, and on Ctrl-C it sends its traces and exits at once, as a crash would. The first live check showed why: the queue agent runs `work_claim` on a worker thread, and on macOS a thread waiting for another can't be interrupted, so Ctrl-C only took effect once the claim agent had finished the claim. Now Ctrl-C stops the claim agent partway, and the next run carries on from its last saved step.
+
 **Why this way**: The stream that reports each step is the same on a first run and when the graph carries on, so the claim page shows every step either way. The checkpointer is only the agent's own memory. UnderCover's records still go only through the backend's API.
 
 **Success criteria**
 
-- [ ] `uv run pytest backend` passes, with tests that:
-  - [ ] starting a claim in progress again under the same thread returns it without a new attempt, and under a new thread counts a new attempt, as today
-  - [ ] a repeat decision, with the same decision and payout, returns the claim unchanged, and a different decision or payout on a decided claim returns 409
-  - [ ] a repeat payment returns the claim, paid once
-  - [ ] an approval of $420.00 stays in progress until it's paid, then is decided
-  - [ ] releasing, or starting, a claim that has a decision returns 409 and changes nothing
-- [ ] `uv run pytest agent` passes on stub models with the in-memory checkpointer:
-  - [ ] An approval of $420.00 is paid by the `pay` step: the claim ends decided and paid $420.00, with its steps recorded as today. The claim agent's tools don't include `pay_claim`, and a model that calls it anyway is told it isn't a valid tool.
-  - [ ] An approval of $1,250.00 ends waiting for a sign-off and unpaid.
-  - [ ] A decline ends decided with no payment, and the `pay` step never runs.
-  - [ ] The harness tests from the last build pass on the graph: a model error tried again, a claim that keeps failing back in the queue and then left for a handler, a claim agent stopped at 30 model calls, and a backend call that fails once tried again.
-  - [ ] A claim stopped partway carries on from its last step: a model that stops the run (with `KeyboardInterrupt`) after `get_claim` and `get_policy` leaves the claim in progress with 1 attempt. The next `work` carries on on the same thread: the model's first call already holds the claim and the policy, the claim keeps 1 attempt, and it's decided once. The steps before the stop aren't recorded twice.
-  - [ ] A claim stopped between its decision and its payment is carried on and paid once, and the model isn't asked again.
-  - [ ] A claim that fails with an error starts afresh: it's released, and the next `work` starts a new thread with 2 attempts.
-  - [ ] `run_queue` closes a run left running as stopped, carries on a claim stopped partway before the queue agent starts, outside the cap, and names it in the queue agent's task. A claim in progress without saved progress is released.
-  - [ ] The graph has the nodes `start`, `agent`, `tools`, `check` and `pay`.
-- [ ] A live stop and carry-on with the real model. After `npm run reset`, with `npm run dev` running and no notebook connected:
-  - [ ] `npm run agent -- --cap 1` starts on the oldest claim, CLM-1001. Once its first steps are on the claim page, I stop the run with Ctrl-C. CLM-1001 is in progress with 1 attempt, and the Supabase MCP server shows checkpoints for its thread in `undercover.checkpoints`.
-  - [ ] `npm run agent -- --cap 1` again: its first line is CLM-1001, carried on with the same thread and still 1 attempt, decided once, and paid if it's an approval within the limit. Then it works one more claim. The first run is closed as stopped.
-- [ ] `npm run check` passes.
+- [x] `uv run pytest backend` passes, with tests that:
+  - [x] starting a claim in progress again under the same thread returns it without a new attempt, and under a new thread counts a new attempt, as today
+  - [x] a repeat decision, with the same decision and payout, returns the claim unchanged, and a different decision or payout on a decided claim returns 409
+  - [x] a repeat payment returns the claim, paid once
+  - [x] an approval of $420.00 stays in progress until it's paid, then is decided
+  - [x] releasing, or starting, a claim that has a decision returns 409 and changes nothing
+- [x] `uv run pytest agent` passes on stub models with the in-memory checkpointer:
+  - [x] An approval of $420.00 is paid by the `pay` step: the claim ends decided and paid $420.00, with its steps recorded as today. The claim agent's tools don't include `pay_claim`, and a model that calls it anyway is told it isn't a valid tool.
+  - [x] An approval of $1,250.00 ends waiting for a sign-off and unpaid.
+  - [x] A decline ends decided with no payment, and the `pay` step never runs.
+  - [x] The harness tests from the last build pass on the graph: a model error tried again, a claim that keeps failing back in the queue and then left for a handler, a claim agent stopped at 30 model calls, and a backend call that fails once tried again.
+  - [x] A claim stopped partway carries on from its last step: a model that stops the run (with `KeyboardInterrupt`) after `get_claim` and `get_policy` leaves the claim in progress with 1 attempt. The next `work` carries on on the same thread: the model's first call already holds the claim and the policy, the claim keeps 1 attempt, and it's decided once. The steps before the stop aren't recorded twice.
+  - [x] A claim stopped between its decision and its payment is carried on and paid once, and the model isn't asked again.
+  - [x] A claim that fails with an error starts afresh: it's released, and the next `work` starts a new thread with 2 attempts.
+  - [x] `run_queue` closes a run left running as stopped, carries on a claim stopped partway before the queue agent starts, outside the cap, and names it in the queue agent's task. A claim in progress without saved progress is released.
+  - [x] The graph has the nodes `start`, `agent`, `tools`, `check` and `pay`.
+  - [x] Ctrl-C stops the command line at once with exit code 130, after it says the next run carries on and sends its traces.
+- [x] A live stop and carry-on with the real model. After `npm run reset`, with `npm run dev` running and no notebook connected:
+  - [x] `npm run agent -- --cap 1` starts on the oldest claim, CLM-1001. Once its first steps are on the claim page, I stop the run with Ctrl-C. CLM-1001 is in progress with 1 attempt, and the Supabase MCP server shows checkpoints for its thread in `undercover.checkpoints`.
+  - [x] `npm run agent -- --cap 1` again: its first line is CLM-1001, carried on with the same thread and still 1 attempt, decided once, and paid if it's an approval within the limit. Then it works one more claim. The first run is closed as stopped.
+- [x] `npm run check` passes.
 
 ## Phase 5: Waiting for a sign-off, and the agent's service
 
