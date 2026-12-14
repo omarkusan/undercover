@@ -31,7 +31,7 @@ Work in this order, which follows section 4 of the manual.
    - Refer only when a required document is missing, the story and the documents disagree, the claim is the customer's third in 12 months, or the wording and the manual together don't settle it.
 
    A claim that is clearly covered is approved and a claim that is clearly excluded is declined, however large the amount or unusual the story.
-7. Work out the payout as section 10 of the wording and section 6 of the manual describe. A declined or referred claim has a payout of $0.00. When you refer a claim that appears payable, give the amount in your reasons.
+7. Work out the payout of an approved claim with `calculate_payout`, and record the payout it returns. Read section 6 of the manual first: it says which lines count and what counts as one item. Give the tool the benefit, each covered line with any excluded ones left out, and anything a carrier, hotel or other party has paid or refunded for the same loss. A declined or referred claim has a payout of $0.00. When you refer a claim that appears payable, give the amount in your reasons.
 8. Record your decision with `decide_claim`. Give your reasons in two or three plain sentences, including how you worked out the payout. Name the section of the wording you relied on, such as "Section 3, Trip Delay", and add the manual's section when it settled the decision, such as "Section 5, Baggage and Personal Effects; manual section 7, Wild animals".
 9. When you approve a payout of $1,000.00 or less, pay it with `pay_claim` for exactly the payout. A payout over $1,000.00 waits for a handler's sign-off, so don't pay it.
 10. Finish with one sentence that sums up your decision.

@@ -1,6 +1,6 @@
 # Status
 
-The pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md` are built. One run of the UnderCover Agent works the queue, or a capped part of it. It plans the run as a to-do list the team can watch, hands each claim to a fresh claim agent, which looks up the wording and the manual section by section, and puts failures right on its own.
+The pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md` are built, and `docs/PLAN_DURABLE.md` (durable state) is under way: phase 1, the payout rules, is built. One run of the UnderCover Agent works the queue, or a capped part of it. It plans the run as a to-do list the team can watch, hands each claim to a fresh claim agent, which looks up the wording and the manual section by section, and puts failures right on its own.
 
 The database changed with the harness, so after updating from the pilot, run `npm run reset` once.
 
@@ -10,6 +10,7 @@ The database changed with the harness, so after updating from the pilot, run `np
 - The claim workflow: a claim goes from waiting to in progress (`start_claim`), then to decided or, for an approval over $1,000, waiting for sign-off (`decide_claim`). `pay_claim` pays only an approved claim, only its payout, only once, and never over $1,000. That payment is made when a handler signs off (`sign_off_claim`). The backend refuses a second decision or payment, so no claim is decided or paid twice, however often a step is retried.
 - Failed claims: each start counts as an attempt. `release_claim` releases a claim the agent couldn't finish. After its first attempt the claim goes back to waiting, and after its second it is left for a handler (`left_for_handler`). Either way a `problem` step on the claim says what went wrong. A claim left for a handler can still be started by its id.
 - Steps: `add_step` records the agent's tool calls, results, replies and `reading` steps, and `list_steps` returns them in order.
+- `backend/payout.py`: UnderCover's payout rules, from section 10 of the wording, the plan limits in `data/plans.json` and sections 6, 7 and 10 of the manual. `calculate_payout` (`POST /api/policies/{policy_id}/payout`) takes the benefit, the covered lines and what others have paid, and returns the calculation step by step, the payout and whether it needs a sign-off. The approval limit comes from `data/company.json`.
 - `backend/documents.py`: the policy wording (`data/policy_wording.md`) and the claims manual (`data/claims_manual.md`), split at their numbered sections. `get_section` returns one section with its title, such as "Claims manual, section 9: Repeat claims".
 - Runs: `start_run` records a run with its cap, `update_todos` replaces its to-do list (each item `to_do`, `in_progress`, `done` or `left_for_handler`), `finish_run` ends it as finished or stopped with a summary, and `get_latest_run` returns the latest run, or null before the first.
 - `backend/instructions/`: the agent's instructions, written from the wording and the manual. `queue.md` covers running the queue and `claim.md` covers working a claim. `get_instructions` returns both, each with a name and a title. The claim instructions end with the contents of the wording and the manual: each section and the notes named inside it.
@@ -22,7 +23,7 @@ The database changed with the harness, so after updating from the pilot, run `np
   - Its middleware tries a failed model call again up to 3 times, limits the run to 5 model calls per claim plus 10, and, through `CheckForMissedClaims`, sends the agent back when it tries to finish with claims still waiting within its cap.
 - `agent/main.py`: the claim agent, `create_agent` on OpenRouter.
   - `run(claim_id, thread_id)` fetches the claim instructions, starts the claim, and reports every tool call, result, reading and reply to the backend as a step.
-  - Its tools are `get_claim`, `get_policy`, `get_claim_history`, `read_section`, `decide_claim` and `pay_claim`, all through the backend's API.
+  - Its tools are `get_claim`, `get_policy`, `get_claim_history`, `read_section`, `calculate_payout`, `decide_claim` and `pay_claim`, all through the backend's API. `calculate_payout` is the payout tool from `labs/week2day1.ipynb`, calling the backend's payout rules.
   - Its middleware gives each model call a 60-second timeout and tries it again up to 3 times. It tries a failed tool call again twice, and stops the agent after 30 model calls.
   - `work(claim_id)` runs a fresh claim agent on a new thread. If the agent fails or stops without deciding, it releases the claim. It returns one line on how the claim ended, built from the backend's record.
 - The model is `deepseek/deepseek-v4.1-flash` with low reasoning effort, or the model in `MODEL_NAME`.

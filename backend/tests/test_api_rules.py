@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from fastapi.routing import APIRoute
 
 from backend.main import app
@@ -16,19 +17,43 @@ def test_every_operation_has_an_id_and_a_one_line_docstring():
             assert "\n" not in doc, route.path
 
 
-def test_no_operation_has_an_optional_input(client):
-    schema = client.get("/openapi.json").json()
+def refs(schema: object) -> list[str]:
+    """The names of the models a schema refers to, at any depth."""
+    if isinstance(schema, dict):
+        found = [schema["$ref"].split("/")[-1]] if "$ref" in schema else []
+        return found + [name for value in schema.values() for name in refs(value)]
+    if isinstance(schema, list):
+        return [name for value in schema for name in refs(value)]
+    return []
+
+
+def assert_no_optional_inputs(schema: dict) -> None:
+    """Every parameter, request body and model inside a request is required."""
     models = schema.get("components", {}).get("schemas", {})
     for path, operations in schema["paths"].items():
         for operation in operations.values():
             for parameter in operation.get("parameters", []):
                 assert parameter["required"], (path, parameter["name"])
             body = operation.get("requestBody")
-            if body:
-                assert body["required"], path
-                ref = body["content"]["application/json"]["schema"]["$ref"]
-                model = models[ref.split("/")[-1]]
+            if not body:
+                continue
+            assert body["required"], path
+            names = refs(body["content"]["application/json"]["schema"])
+            while names:
+                model = models[names.pop()]
                 assert set(model["properties"]) == set(model["required"]), path
+                names += refs(model["properties"])
+
+
+def test_no_operation_has_an_optional_input(client):
+    assert_no_optional_inputs(client.get("/openapi.json").json())
+
+
+def test_the_check_looks_inside_the_models_of_a_request(client):
+    schema = client.get("/openapi.json").json()
+    schema["components"]["schemas"]["Line"]["required"].remove("quantity")
+    with pytest.raises(AssertionError):
+        assert_no_optional_inputs(schema)
 
 
 def product_code(folder: str) -> str:

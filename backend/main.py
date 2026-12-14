@@ -11,10 +11,9 @@ from typing import Annotated, Any, Literal, Self
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field, model_validator
 
-from backend import db, documents
+from backend import db, documents, payout
 
 Database = Annotated[sqlite3.Connection, Depends(db.database)]
-APPROVAL_LIMIT: float = db.read("company.json")["payout_approval_limit"]
 INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
 AGENT_PARTS = [("queue", "Running the queue"), ("claim", "Working a claim")]
 MAX_ATTEMPTS = 2
@@ -171,6 +170,12 @@ class SignOff(BaseModel):
     handler_id: str
 
 
+class PayoutClaim(BaseModel):
+    benefit: payout.Benefit
+    lines: list[payout.Line]
+    paid_by_others: float = Field(ge=0)
+
+
 @app.get("/api/health", operation_id="health")
 def health() -> dict[str, str]:
     """Check that the backend is running."""
@@ -199,6 +204,17 @@ def get_policy(policy_id: str, connection: Database) -> dict[str, Any]:
         "SELECT record FROM policies WHERE policy_id = ?", (policy_id,)
     ).fetchone()
     return json.loads(found(row, f"Policy {policy_id}")["record"])
+
+
+@app.post("/api/policies/{policy_id}/payout", operation_id="calculate_payout")
+def calculate_payout(
+    policy_id: str, claim: PayoutClaim, connection: Database
+) -> payout.Payout:
+    """Work out the payout on an approved claim with UnderCover's payout rules."""
+    policy = get_policy(policy_id, connection)
+    return payout.work_out_payout(
+        policy, claim.benefit, claim.lines, claim.paid_by_others
+    )
 
 
 @app.get("/api/customers/{customer_id}/claims", operation_id="get_claim_history")
@@ -314,7 +330,9 @@ def decide_claim(
     claim = find_claim(connection, claim_id)
     if claim["status"] != "in_progress":
         raise refuse(f"{claim_id} is {STATES[claim['status']]}, so it can't be decided")
-    over_limit = decision.decision == "approve" and decision.payout > APPROVAL_LIMIT
+    over_limit = (
+        decision.decision == "approve" and decision.payout > payout.APPROVAL_LIMIT
+    )
     connection.execute(
         "UPDATE claims SET status = ?, decision = ?, payout = ?, reasons = ?,"
         " policy_section = ?, decided_at = ? WHERE claim_id = ?",
@@ -343,9 +361,10 @@ def pay_claim(claim_id: str, payment: Payment, connection: Database) -> dict[str
         raise refuse(
             f"The payment must be the approved payout of {money(claim['payout'])}"
         )
-    if claim["payout"] > APPROVAL_LIMIT:
+    limit = payout.APPROVAL_LIMIT
+    if claim["payout"] > limit:
         raise refuse(
-            f"A payment over {money(APPROVAL_LIMIT)} needs a handler's sign-off, "
+            f"A payment over {money(limit)} needs a handler's sign-off, "
             f"which releases it. {claim_id} is waiting for sign-off, "
             "and nothing has been paid."
         )
@@ -369,7 +388,8 @@ def sign_off_claim(
         )
     if not handler["can_approve_over_limit"]:
         raise refuse(
-            f"{handler['name']} can't sign off payouts over {money(APPROVAL_LIMIT)}"
+            f"{handler['name']} can't sign off payouts over "
+            f"{money(payout.APPROVAL_LIMIT)}"
         )
     connection.execute(
         "UPDATE claims SET status = 'decided', signed_off_by = ?, signed_off_at = ?"

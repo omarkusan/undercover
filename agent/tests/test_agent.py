@@ -1,4 +1,5 @@
 import importlib
+import json
 
 from langchain_core.messages import AIMessage, ToolMessage
 
@@ -115,3 +116,34 @@ def test_model_name(monkeypatch):
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
     assert main.model().model_name == "openrouter/free"
     assert main.model().reasoning_effort is None
+
+
+def test_the_payout_tool_works_out_the_payout_through_the_backend(client):
+    lines = [
+        {"description": "Hard-shell suitcase", "amount": 239.99, "kind": "item"},
+        {
+            "description": "Three T-shirts",
+            "amount": 74.97,
+            "quantity": 3,
+            "kind": "item",
+        },
+    ]
+    model = stub(
+        call(
+            "calculate_payout",
+            policy_id="POL-2001",
+            benefit="baggage",
+            lines=lines,
+            paid_by_others=100.0,
+        ),
+        AIMessage(content="Worked out."),
+    )
+    main.run("CLM-1011", "thread-1", model)
+    [result] = [m for m in model.received[-1] if isinstance(m, ToolMessage)]
+    assert json.loads(result.text)["payout"] == 164.96
+    call_step, result_step = client.get("/api/claims/CLM-1011/steps").json()[:2]
+    assert call_step["kind"] == "tool_call"
+    assert call_step["text"].startswith('calculate_payout {"policy_id": "POL-2001"')
+    assert result_step["kind"] == "tool_result"
+    assert result_step["text"].startswith("calculate_payout returned")
+    assert '"payout":164.96' in result_step["text"]

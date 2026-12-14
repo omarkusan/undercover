@@ -18,7 +18,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
-from pydantic import SecretStr
+from pydantic import BaseModel, Field, SecretStr
 
 load_dotenv(override=True)
 
@@ -69,6 +69,80 @@ def read_section(
     return f"{found['title']}\n\n{found['text']}", found["title"]
 
 
+Benefit = Literal[
+    "trip_cancellation",
+    "trip_interruption",
+    "trip_delay",
+    "baggage_delay",
+    "baggage",
+    "passport",
+    "emergency_medical",
+]
+
+
+class Line(BaseModel):
+    """One covered item or expense on a claim."""
+
+    description: str = Field(description="What the item or expense is")
+    amount: float = Field(
+        description="The total claimed for the line in US dollars, before any limits."
+        " For several items, the total for all of them"
+    )
+    quantity: int = Field(
+        default=1,
+        ge=1,
+        description="How many separate items the line holds, such as 3 for three"
+        " shirts. A pair or a set is one item",
+    )
+    kind: Literal[
+        "item", "electronics", "cash", "expense", "hotel", "meals_without_receipts"
+    ] = Field(
+        description=(
+            "item: a belonging, or a pair or set that counts as one item. "
+            "electronics: only a phone, tablet, laptop, camera or its lens, e-reader"
+            " or smartwatch; any other device is an item. "
+            "cash: cash that was lost or stolen. "
+            "expense: any other cost with a receipt, such as a medical bill, a meal,"
+            " a taxi, a fee or a prepaid trip cost. "
+            "hotel: a hotel during a trip delay. "
+            "meals_without_receipts: meals during a trip delay with no receipts."
+        )
+    )
+    nights: int = Field(default=0, description="For a hotel, the number of nights")
+    hours: float = Field(
+        default=0,
+        description="For meals without receipts, the length of the delay in hours",
+    )
+
+
+@tool(parse_docstring=True)
+def calculate_payout(
+    policy_id: str, benefit: Benefit, lines: list[Line], paid_by_others: float = 0.0
+) -> str:
+    """Work out the payout on an approved claim with UnderCover's payout rules.
+
+    Args:
+        policy_id: The customer's policy id
+        benefit: The benefit the claim is paid under
+        lines: The covered items and expenses, one for each line of the claim, with
+            any excluded ones left out. A pair or a set counts as one item
+        paid_by_others: Anything a carrier, hotel or other party has paid or
+            refunded for the same loss
+
+    Returns:
+        The calculation, the payout and whether it needs sign-off
+    """
+    with backend() as client:
+        return client.post(
+            f"/api/policies/{policy_id}/payout",
+            json={
+                "benefit": benefit,
+                "lines": [line.model_dump() for line in lines],
+                "paid_by_others": paid_by_others,
+            },
+        ).text
+
+
 @tool
 def decide_claim(
     claim_id: str,
@@ -104,6 +178,7 @@ TOOLS = [
     get_policy,
     get_claim_history,
     read_section,
+    calculate_payout,
     decide_claim,
     pay_claim,
 ]
