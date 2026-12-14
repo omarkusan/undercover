@@ -1,6 +1,8 @@
 import importlib
 import json
+from types import SimpleNamespace
 
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, ToolMessage
 
 from agent import main
@@ -147,3 +149,45 @@ def test_the_payout_tool_works_out_the_payout_through_the_backend(client):
     assert result_step["kind"] == "tool_result"
     assert result_step["text"].startswith("calculate_payout returned")
     assert '"payout":164.96' in result_step["text"]
+
+
+class StandIn(BaseCallbackHandler):
+    """A stand-in for Langfuse's handler, which keeps the root run's name and
+    metadata."""
+
+    def __init__(self):
+        self.roots = []
+
+    def on_chain_start(self, serialized, inputs, *, parent_run_id=None, **kwargs):
+        if parent_run_id is None:
+            self.roots.append((kwargs.get("name"), kwargs.get("metadata")))
+
+
+def test_a_claim_is_not_traced_without_langfuse_keys(client):
+    assert main.tracing("CLM-1001", "thread-1") == {
+        "configurable": {"thread_id": "thread-1"}
+    }
+
+
+def test_a_claim_is_traced_in_one_session_for_the_claim_and_thread(client, monkeypatch):
+    handler = StandIn()
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setattr(main, "CallbackHandler", lambda: handler)
+    config = main.tracing("CLM-1001", "thread-1")
+    assert config.get("callbacks") == [handler]
+    main.run("CLM-1001", "thread-1", stub(AIMessage(content="Done.")))
+    [(name, metadata)] = handler.roots
+    assert name == "CLM-1001"
+    assert metadata["langfuse_session_id"] == "CLM-1001:thread-1"
+
+
+def test_traces_are_sent_only_with_langfuse_keys(monkeypatch):
+    flushed = []
+    monkeypatch.setattr(
+        main, "get_client", lambda: SimpleNamespace(flush=lambda: flushed.append(1))
+    )
+    main.flush_traces()
+    assert flushed == []
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    main.flush_traces()
+    assert flushed == [1]

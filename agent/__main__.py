@@ -1,8 +1,10 @@
 """Run the UnderCover Agent.
 
-uv run -m agent             works every waiting claim in one run
-uv run -m agent --cap 5     works at most five claims, leaving the rest waiting
-uv run -m agent CLM-1001    works one named claim
+npm run agent                   works every waiting claim in one run
+npm run agent -- --cap 5        works at most five claims, leaving the rest waiting
+npm run agent -- CLM-1001       works one named claim
+
+npm passes .env, as `uv run --env-file .env -m agent`.
 """
 
 import argparse
@@ -42,4 +44,7 @@ def main(args: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    finally:
+        agent.flush_traces()

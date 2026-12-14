@@ -6,7 +6,6 @@ from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
-from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
@@ -16,11 +15,12 @@ from langchain.agents.middleware import (
 )
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
+from langfuse import get_client
+from langfuse.langchain import CallbackHandler
 from pydantic import BaseModel, Field, SecretStr
-
-load_dotenv(override=True)
 
 BACKEND_URL = "http://localhost:8000"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -213,6 +213,22 @@ def middleware() -> list[AgentMiddleware[Any, Any, Any]]:
     ]
 
 
+def tracing(claim_id: str, thread_id: str) -> RunnableConfig:
+    """The config for one claim on one thread, traced in Langfuse if it has keys."""
+    config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
+    if os.getenv("LANGFUSE_PUBLIC_KEY"):
+        config["callbacks"] = [CallbackHandler()]
+        config["metadata"] = {"langfuse_session_id": f"{claim_id}:{thread_id}"}
+        config["run_name"] = claim_id
+    return config
+
+
+def flush_traces() -> None:
+    """Send any traces still waiting to Langfuse."""
+    if os.getenv("LANGFUSE_PUBLIC_KEY"):
+        get_client().flush()
+
+
 def describe(message: BaseMessage) -> list[tuple[str, str]]:
     """Turn a message from the agent into the steps a handler sees."""
     if isinstance(message, ToolMessage):
@@ -254,7 +270,7 @@ def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
         )
         for update in agent.stream(
             {"messages": [{"role": "user", "content": f"Decide claim {claim_id}."}]},
-            config={"configurable": {"thread_id": thread_id}},
+            config=tracing(claim_id, thread_id),
             stream_mode="updates",
         ):
             for node in update.values():

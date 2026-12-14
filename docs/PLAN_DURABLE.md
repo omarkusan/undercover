@@ -186,10 +186,10 @@ The dashboard reaches Supabase only through the backend, and the tests never rea
 
 **Success criteria**
 
-- [ ] `uv run pytest agent` passes on stub models: with no Langfuse keys, a claim's run has no callbacks. With the keys set, and the handler replaced by a stand-in, the run's config carries the handler, the session id `CLM-1001:thread-1` and the trace name `CLM-1001`.
-- [ ] `npm run check` passes with `.env` moved aside, and I put it back afterwards.
-- [ ] One run with the real model: after `npm run reset`, with the dev backend running, `npm run agent -- CLM-1011` (the lost suitcase, where the payout is easy to get wrong) finishes with a decision. Its steps include a `calculate_payout` call and its result. Through Langfuse's API, the session `CLM-1011:<thread>` has a trace with the model calls and the tool calls, including `calculate_payout`.
-- [ ] `npm run check` passes.
+- [x] `uv run pytest agent` passes on stub models: with no Langfuse keys, a claim's run has no callbacks. With the keys set, and the handler replaced by a stand-in, the run's config carries the handler, the session id `CLM-1001:thread-1` and the trace name `CLM-1001`.
+- [x] `npm run check` passes with `.env` moved aside, and I put it back afterwards.
+- [x] One run with the real model: after `npm run reset`, with the dev backend running, `npm run agent -- CLM-1011` (the lost suitcase, where the payout is easy to get wrong) finishes with a decision. Its steps include a `calculate_payout` call and its result. Through Langfuse's API, the session `CLM-1011:<thread>` has a trace with the model calls and the tool calls, including `calculate_payout`. (Langfuse Cloud removed its v3 traces API on November 16, 2026, so I read sessions through the v2 observations API, grouped by trace.)
+- [x] `npm run check` passes.
 
 ## Phase 3: Our records on Supabase
 

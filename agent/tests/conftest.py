@@ -5,6 +5,20 @@ from agent import main
 from backend import db
 from backend.main import app
 
+SECRETS = (
+    "DATABASE_URL",
+    "LANGFUSE_PUBLIC_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "LANGFUSE_BASE_URL",
+)
+
+
+@pytest.fixture(autouse=True)
+def no_secrets(monkeypatch):
+    """Keep the tests off Supabase and Langfuse, even if the shell has their keys."""
+    for name in SECRETS:
+        monkeypatch.delenv(name, raising=False)
+
 
 @pytest.fixture(autouse=True)
 def no_waiting(monkeypatch):

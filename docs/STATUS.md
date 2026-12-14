@@ -1,6 +1,6 @@
 # Status
 
-The pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md` are built, and `docs/PLAN_DURABLE.md` (durable state) is under way: phase 1, the payout rules, is built. One run of the UnderCover Agent works the queue, or a capped part of it. It plans the run as a to-do list the team can watch, hands each claim to a fresh claim agent, which looks up the wording and the manual section by section, and puts failures right on its own.
+The pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md` are built, and `docs/PLAN_DURABLE.md` (durable state) is under way: phases 1 and 2, the payout rules and the tracing in Langfuse, are built. One run of the UnderCover Agent works the queue, or a capped part of it. It plans the run as a to-do list the team can watch, hands each claim to a fresh claim agent, which looks up the wording and the manual section by section, and puts failures right on its own.
 
 The database changed with the harness, so after updating from the pilot, run `npm run reset` once.
 
@@ -27,6 +27,8 @@ The database changed with the harness, so after updating from the pilot, run `np
   - Its middleware gives each model call a 60-second timeout and tries it again up to 3 times. It tries a failed tool call again twice, and stops the agent after 30 model calls.
   - `work(claim_id)` runs a fresh claim agent on a new thread. If the agent fails or stops without deciding, it releases the claim. It returns one line on how the claim ended, built from the backend's record.
 - The model is `deepseek/deepseek-v4.1-flash` with low reasoning effort, or the model in `MODEL_NAME`.
+- Tracing: when `LANGFUSE_PUBLIC_KEY` is set, each claim agent's run is traced in Langfuse with its `CallbackHandler`. The trace is named after the claim, and its session is `<claim id>:<thread id>`, such as `CLM-1011:6c8ae54a-...`. The command line sends any traces still waiting before it exits.
+- No product code reads `.env`. `npm run agent` passes it, as `uv run --env-file .env -m agent`, and the tests remove `DATABASE_URL` and the Langfuse keys from their environment.
 
 ## The dashboard and tests
 
