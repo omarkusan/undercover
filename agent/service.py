@@ -1,10 +1,24 @@
 """The agent's service: picks a claim back up as soon as a handler signs it off."""
 
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import BackgroundTasks, FastAPI
 
-from agent import main
+from agent import graph, main
 
-app = FastAPI(title="UnderCover Agent")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Open the pool and set up the checkpointer's tables before the first pick-up,
+    so a sign-off is paid within seconds."""
+    if os.getenv("DATABASE_URL"):
+        graph.checkpointer()
+    yield
+
+
+app = FastAPI(title="UnderCover Agent", lifespan=lifespan)
 
 
 def carry_on(claim_id: str) -> None:

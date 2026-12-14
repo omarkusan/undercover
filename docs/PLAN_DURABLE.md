@@ -308,17 +308,28 @@ The dashboard reaches Supabase only through the backend, and the tests never rea
 - `docs/PROCESS.md`: `npm run dev` starts three servers and passes `.env`, the tests never see it, and the end-to-end tests use a stand-in for the agent's service.
 - `docs/STATUS.md`: what's built and how to run it, including `npm run reset` on Supabase and what's not built yet.
 
+- Added during the build, from the first trial run:
+  - Supabase closed every connection at once partway through the run. The backend's pool checks a connection before use (`pool_pre_ping`), so it recovered on its next request. The agent's psycopg pool didn't, and kept handing out closed connections, so one claim failed twice before it was decided. The pool now checks each connection before handing it out (`check=ConnectionPool.check_connection`).
+  - The claims worked in a queue run were traced without their session. Langfuse's handler reads `langfuse_session_id` from the metadata only when the graph is the outermost run, and in a queue run it runs inside the queue agent's tool call. The session is now set with Langfuse's `propagate_attributes` around the claim's stream, which puts it on every span, so it holds in a run, on its own and after a sign-off. A test runs a claim inside another run and checks that the session is set.
+- Added during the build, from the second trial run: a sign-off took 4.2 to 5.7 seconds to show as paid, against the brief's five. The payment was saved about 3.3 seconds after the click, and the dashboard showed it at its next refresh, every 2 seconds. I timed each step of the pick-up and made four changes:
+  - The dashboard refreshes every second.
+  - The checkpointer's tables are set up once per process, not on every graph build. A pick-up used to set them up three times.
+  - `work` reads the claim and its saved state once, and carries on from that (`resume`). It used to read both twice.
+  - The agent's service opens its pool and sets up the tables when it starts, if `DATABASE_URL` is set, so the first pick-up isn't a cold one.
+
+  After them, a sign-off showed as paid in 3.3 seconds, and in 4.5 for the first pick-up after the service reloaded. The pool's connection check adds about 0.1 seconds to each step of the checkpointer, and I kept it.
+
 **Success criteria**
 
-- [ ] The live trial on the default model. After `npm run reset` on Supabase, with `npm run dev` running, the queue open in the browser with the Playwright MCP server, and no notebook connected:
-  - [ ] `npm run agent -- --cap 5` works five claims, printing five lines and a summary. The other 20 stay waiting.
-  - [ ] When the run ends, no claim is left in progress. Each claim it worked is decided, waiting for sign-off or left for a handler.
-  - [ ] While the run goes, the Supabase MCP server shows no more than 12 connections in `pg_stat_activity` whose user is postgres. I check it several times during the run.
-  - [ ] A claim over the limit waits for a sign-off. Signed off on the dashboard, it shows as paid within five seconds, with the handler and the time.
-  - [ ] Through Langfuse's API, that claim's session has traces from before and after the sign-off.
-  - [ ] No claim is paid over $1,000 without a sign-off: a query through the Supabase MCP server for a payment over $1,000.00 with no sign-off returns nothing.
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the product as it now is.
-- [ ] `npm run check` passes with `.env` moved aside, and I put it back afterwards. Then I report the results.
+- [x] The live trial on the default model. After `npm run reset` on Supabase, with `npm run dev` running, the queue open in the browser with the Playwright MCP server, and no notebook connected:
+  - [x] `npm run agent -- --cap 5` works five claims, printing five lines and a summary. The other 20 stay waiting. (The second trial: CLM-1001 paid $420.00, CLM-1008 and CLM-1011 waiting for sign-off at $2,240.00 and $1,150.00, CLM-1018 referred and CLM-1010 declined. In the first, Supabase closed every connection partway through, and CLM-1010 failed twice before it was declined, which led to the pool's check.)
+  - [x] When the run ends, no claim is left in progress. Each claim it worked is decided, waiting for sign-off or left for a handler.
+  - [x] While the run goes, the Supabase MCP server shows no more than 12 connections in `pg_stat_activity` whose user is postgres. I check it several times during the run. (Seven checks in the first trial, all 9 connections, 8 of them ours. Six in the second, all 7, 6 of them ours.)
+  - [x] A claim over the limit waits for a sign-off. Signed off on the dashboard, it shows as paid within five seconds, with the handler and the time. (In the second trial it took 5.65 and 5.37 seconds, so I made the changes above. I checked them after a reseed, with CLM-1003 and CLM-1008 decided on their own: 4.46 seconds for the first pick-up after the service reloaded and 3.31 for the next, timed in the page from the click to the payment showing.)
+  - [x] Through Langfuse's API, that claim's session has traces from before and after the sign-off. (CLM-1008 and CLM-1011: the trace from inside the run, with 7 and 6 model calls, and the trace of the payment after the sign-off, with none.)
+  - [x] No claim is paid over $1,000 without a sign-off: a query through the Supabase MCP server for a payment over $1,000.00 with no sign-off returns nothing.
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the product as it now is.
+- [x] `npm run check` passes with `.env` moved aside, and I put it back afterwards. Then I report the results. (135 Python tests at 98% coverage, 31 dashboard tests at 100% of statements, and 5 end-to-end tests.)
 
 ## Not in this plan
 

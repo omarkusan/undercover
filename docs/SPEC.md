@@ -19,13 +19,17 @@ Our goal is to handle claims straight through, as accurately as our handlers do.
 
 ## Working the queue
 
-Claims are getting harder, so the agent organizes its own work, as `docs/HARNESS.md` asks:
+Claims are getting harder, so the agent organizes its own work, as `docs/HARNESS.md` asks. Since `docs/DURABLE.md`, its work also survives a pause or a restart:
 
 - One run works the whole queue. We start the agent once, and it works every waiting claim in the order it chooses, then finishes with a short summary for the handlers. A run can be capped at a number of claims, leaving the rest waiting, and the agent can still be run on one named claim.
 - The agent plans each run as a to-do list and keeps it up to date, with each item to do, in progress, done or left for a handler.
 - Each claim goes to a fresh helper that works it from a clean start and reports back in a line: the decision and payout, or what went wrong. Every step on a claim is recorded on that claim.
-- For each claim the agent finds and reads the sections of the policy wording and the claims manual it needs, rather than being handed whole documents.
+- For each claim the agent finds and reads the sections of the policy wording and the claims manual it needs, rather than being handed whole documents. It works out each payout with our payout rules, through a tool.
 - Problems are put right automatically. One bad claim never stops the run or leaves a claim stuck in progress. A claim that fails before it is decided goes back in the queue to be tried again, and a claim that fails twice is left for a handler. No claim is ever decided or paid twice. Before it finishes, the agent checks that it hasn't missed a waiting claim within its cap.
+- When the agent approves a payout over $1,000, it waits for a handler's sign-off, keeping everything it has worked out. As soon as a handler signs off on the dashboard, the agent picks the claim back up from where it stopped and pays it, and the payment records who signed off and when. Between the sign-off and the payment, the claim shows as in progress. If the agent isn't running when the handler signs off, it picks the claim up the next time it runs.
+- If the agent is stopped partway through a claim, by a crash, a restart or Ctrl-C, the next run first carries on with that claim from where it got to. That doesn't count as a new attempt, and the stopped run is closed. A claim that fails with an error still goes back in the queue and starts afresh.
+- A step can run again after a restart, so a repeat of a decision or a payment already recorded for a claim counts as done. A different decision on a decided claim is still refused.
+- Everything the agent does on a claim is traced in Langfuse, in one session for the claim and its attempt, including the work after a sign-off.
 
 ## What the team needs to see
 
@@ -44,7 +48,7 @@ Claims are getting harder, so the agent organizes its own work, as `docs/HARNESS
 
 ## Our records
 
-Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual. The held-out claims in `data/evals/` are for checking the agent later and stay out of the queue.
+Our records are in our Supabase database, seeded from `data/`. Everything is in `data/`, described in `data/README.md`: the claims queue, the policies, the customers, the plans, the handlers, the policy wording and the claims manual. The held-out claims in `data/evals/` are for checking the agent later and stay out of the queue.
 
 ## Not for now
 

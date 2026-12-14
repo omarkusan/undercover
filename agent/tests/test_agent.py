@@ -1,10 +1,11 @@
 import importlib
 import json
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, ToolMessage
-from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables import RunnableConfig, RunnableLambda
 
 from agent import graph, main, tools
 from agent.tests.stubs import call, decision, reads, stub
@@ -180,15 +181,30 @@ def test_the_payout_tool_works_out_the_payout_through_the_backend(client):
 
 
 class StandIn(BaseCallbackHandler):
-    """A stand-in for Langfuse's handler, which keeps the root run's name and
-    metadata."""
+    """A stand-in for Langfuse's handler, which keeps the name of each run it
+    sees first and the session that's set while it starts."""
 
-    def __init__(self):
+    def __init__(self, sessions):
+        self.sessions = sessions
         self.roots = []
 
-    def on_chain_start(self, serialized, inputs, *, parent_run_id=None, **kwargs):
-        if parent_run_id is None:
-            self.roots.append((kwargs.get("name"), kwargs.get("metadata")))
+    def on_chain_start(self, serialized, inputs, *, run_id, **kwargs):
+        if not self.roots:
+            self.roots.append((kwargs.get("name"), dict(self.sessions)))
+
+
+def record_sessions(monkeypatch):
+    """Record the session Langfuse is told to put on every span."""
+    sessions = {}
+
+    @contextmanager
+    def propagate_attributes(session_id, trace_name):
+        sessions.update(session_id=session_id, trace_name=trace_name)
+        yield
+        sessions.clear()
+
+    monkeypatch.setattr(main, "propagate_attributes", propagate_attributes)
+    return sessions
 
 
 def test_a_claim_is_not_traced_without_langfuse_keys(client):
@@ -198,15 +214,28 @@ def test_a_claim_is_not_traced_without_langfuse_keys(client):
 
 
 def test_a_claim_is_traced_in_one_session_for_the_claim_and_thread(client, monkeypatch):
-    handler = StandIn()
+    handler = StandIn(record_sessions(monkeypatch))
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
     monkeypatch.setattr(main, "CallbackHandler", lambda: handler)
     config = main.tracing("CLM-1001", "thread-1")
     assert config.get("callbacks") == [handler]
     main.run("CLM-1001", "thread-1", stub(AIMessage(content="Done.")))
-    [(name, metadata)] = handler.roots
-    assert name == "CLM-1001"
-    assert metadata["langfuse_session_id"] == "CLM-1001:thread-1"
+    assert handler.roots == [
+        ("CLM-1001", {"session_id": "CLM-1001:thread-1", "trace_name": "CLM-1001"})
+    ]
+
+
+def test_a_claim_worked_inside_another_run_keeps_its_session(client, monkeypatch):
+    handler = StandIn(record_sessions(monkeypatch))
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
+    monkeypatch.setattr(main, "CallbackHandler", lambda: handler)
+    queue_tool = RunnableLambda(
+        lambda _: main.run("CLM-1001", "thread-1", stub(AIMessage(content="Done.")))
+    )
+    queue_tool.invoke(None)
+    assert handler.roots == [
+        ("CLM-1001", {"session_id": "CLM-1001:thread-1", "trace_name": "CLM-1001"})
+    ]
 
 
 def test_traces_are_sent_only_with_langfuse_keys(monkeypatch):

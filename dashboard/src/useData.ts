@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
-export const REFRESH_MS = 2000;
+export const REFRESH_MS = 1000;
 
-/** Load data once, or keep it fresh by loading it again every two seconds. */
+/** Load data once, or keep it fresh by loading it again every second. */
 export function useData<T>(load: () => Promise<T>, refresh: boolean) {
   const [data, setData] = useState<T>();
   const [failed, setFailed] = useState(false);

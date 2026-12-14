@@ -1,7 +1,8 @@
+from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
-from agent import graph, main, queue_agent
+from agent import graph, main, queue_agent, service
 from agent.tests.stubs import call, decision, reads, stub
 
 
@@ -102,3 +103,13 @@ def test_a_claim_signed_off_while_the_agent_was_away_is_paid_by_the_next_run(
 
 def test_the_agent_s_service_answers(agent_service):
     assert agent_service.get("/health").json() == {"status": "ok"}
+
+
+def test_the_service_gets_the_checkpointer_ready_when_it_starts(monkeypatch):
+    ready = []
+    monkeypatch.setattr(graph, "checkpointer", lambda: ready.append("ready"))
+    with TestClient(service.app):
+        assert ready == []
+    monkeypatch.setenv("DATABASE_URL", "postgresql://example")
+    with TestClient(service.app):
+        assert ready == ["ready"]

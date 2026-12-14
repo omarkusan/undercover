@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy import select
 
-from agent import main, queue_agent, tools
+from agent import graph, main, queue_agent, tools
 from agent.tests.stubs import call, decision, stub
 from backend import db
 from backend.main import app
@@ -157,3 +157,25 @@ def test_a_run_left_running_is_closed_as_stopped(client):
     )
     queue_agent.close_stopped_run()
     assert client.get("/api/runs/latest").json() == stopped
+
+
+def test_the_pool_checks_each_connection_before_handing_it_out(monkeypatch):
+    still_working = graph.Pool.check_connection
+    made = {}
+
+    class StandIn:
+        check_connection = still_working
+
+        def __init__(self, url: str, **options: object) -> None:
+            made.update(options)
+
+    monkeypatch.setattr(graph, "Pool", StandIn)
+    graph.pool.__wrapped__("postgresql://example")
+    assert made["check"] is still_working
+    assert made["max_size"] == 4
+    assert made["kwargs"] == {
+        "autocommit": True,
+        "prepare_threshold": 0,
+        "row_factory": graph.dict_row,
+        "options": "-c search_path=undercover",
+    }

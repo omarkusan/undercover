@@ -1,8 +1,8 @@
 # Status
 
-The pilot from `docs/PLAN.md` and the harness from `docs/PLAN_HARNESS.md` are built, and `docs/PLAN_DURABLE.md` (durable state) is under way: phases 1 to 5 are built: the payout rules, the tracing in Langfuse, our records on Supabase, the claim agent as a LangGraph graph with its progress saved, and the pause for a handler's sign-off with the agent's service that picks the claim back up. One run of the UnderCover Agent works the queue, or a capped part of it. It plans the run as a to-do list the team can watch, hands each claim to a fresh claim agent, which looks up the wording and the manual section by section, and puts failures right on its own. A run that's stopped partway is carried on by the next run from the last step the claim agent saved.
+The pilot from `docs/PLAN.md`, the harness from `docs/PLAN_HARNESS.md` and durable state from `docs/PLAN_DURABLE.md` are built: the payout rules in the backend, every claim traced in Langfuse, our records on Supabase, the claim agent as a LangGraph graph with its progress saved, and the pause for a handler's sign-off with the agent's service that picks the claim back up. One run of the UnderCover Agent works the queue, or a capped part of it. It plans the run as a to-do list the team can watch, hands each claim to a fresh claim agent, which looks up the wording and the manual section by section, and puts failures right on its own. A run that's stopped partway is carried on by the next run from the last step the claim agent saved.
 
-An approval over $1,000 waits for a handler's sign-off, and as soon as a handler signs off on the dashboard, the agent's service picks the claim back up and pays it. The backend uses Supabase when `DATABASE_URL` is in its environment, which `npm run dev` passes from `.env`. Run `npm run reset` once to create and seed the `undercover` schema.
+An approval over $1,000 waits for a handler's sign-off, and as soon as a handler signs off on the dashboard, the agent's service picks the claim back up and pays it. The backend uses Supabase when `DATABASE_URL` is in its environment, which `npm run dev` passes from `.env`. Run `npm run reset` once to create and seed the `undercover` schema. Close any notebook connected to Supabase before a run: the free plan allows 15 connections, and the backend, the agent's service and a run use at most 4 each.
 
 ## The backend
 
@@ -26,20 +26,20 @@ An approval over $1,000 waits for a handler's sign-off, and as soon as a handler
 - `agent/graph.py`: the claim agent, a hand-written LangGraph graph in the style of `labs/week2day3.ipynb`. `ClaimState` holds the messages, the claim and thread ids, the number of model calls, and the claim's status, decision and payout as `check` read them.
   - Its nodes: `start` starts the claim under the thread, `agent` calls the model with the claim instructions, `tools` is LangGraph's `ToolNode`, `check` reads the claim back from the backend, `sign_off` waits with `interrupt()` when the backend says the claim is waiting for sign-off, and `pay` pays the approval. The graph never applies the limit itself. The interrupt carries the claim id and the payout, and the graph is resumed with the handler who signed off.
   - Retries: `RetryPolicy` tries a failed model call again up to 3 times, after 2, 4 and 8 seconds, and a failed backend call twice. The edge after `agent` goes to `check` after 30 model calls.
-  - Its progress is saved after every step with `durability="sync"` by LangGraph's `PostgresSaver`, in the `undercover` schema, on a psycopg pool of at most 4 connections with the lab's settings. Its tables are set up each time a graph is built. The tests use LangGraph's in-memory checkpointer.
+  - Its progress is saved after every step with `durability="sync"` by LangGraph's `PostgresSaver`, in the `undercover` schema, on a psycopg pool of at most 4 connections with the lab's settings. The pool checks each connection before handing it out, so one Supabase has closed is replaced rather than failing a claim. Its tables are set up once per process. The tests use LangGraph's in-memory checkpointer.
 - `agent/tools.py`: the claim agent's tools: `get_claim`, `get_policy`, `get_claim_history`, `read_section`, `calculate_payout` and `decide_claim`, all through the backend's API. `calculate_payout` is the payout tool from `labs/week2day1.ipynb`, calling the backend's payout rules. The claim agent can't pay.
 - `agent/main.py`: working one claim.
   - `run(claim_id, thread_id)` streams the graph from the start, and `carry_on(claim_id)` streams it on from its last saved step, on the claim's own thread. A graph waiting at `sign_off` is resumed with `Command(resume=...)` and the handler from the backend's record. Either way, every tool call, result, reading and reply is reported to the backend as a step.
   - `work(claim_id)` carries on a claim in progress that has saved progress, and otherwise runs it on a new thread. If the claim fails before it's decided, it releases it. A claim that fails after its decision isn't released, and its line says the next run carries on with it. It returns one line on how the claim ended, built from the backend's record.
-- `agent/service.py`: the agent's service, a small FastAPI app on port 8002 with `health` and `pick_up_claim`. `pick_up_claim` answers 202 at once and carries the claim on in the background, printing its line. A claim signed off while the service was down is carried on by the next run.
+- `agent/service.py`: the agent's service, a small FastAPI app on port 8002 with `health` and `pick_up_claim`. `pick_up_claim` answers 202 at once and carries the claim on in the background, printing its line. When the service starts, it opens its pool and sets up the checkpointer's tables, so the first sign-off is paid as quickly as the rest: in about 3 to 4.5 seconds from the click to the dashboard showing the payment. A claim signed off while the service was down is carried on by the next run.
 - `agent/__main__.py`: the command line runs on a thread of its own, so Ctrl-C stops the run at once, claim agent included. The next run carries on from the last saved step.
 - The model is `deepseek/deepseek-v4.1-flash` with low reasoning effort, or the model in `MODEL_NAME`.
-- Tracing: when `LANGFUSE_PUBLIC_KEY` is set, each claim agent's run is traced in Langfuse with its `CallbackHandler`. The trace is named after the claim, and its session is `<claim id>:<thread id>`, such as `CLM-1011:6c8ae54a-...`. The command line sends any traces still waiting before it exits.
+- Tracing: when `LANGFUSE_PUBLIC_KEY` is set, each claim agent's run is traced in Langfuse with its `CallbackHandler`. The trace is named after the claim, and its session is `<claim id>:<thread id>`, such as `CLM-1011:6c8ae54a-...`. The session is set with Langfuse's `propagate_attributes` around the claim's stream, so it holds whether the claim is worked on its own, by the queue agent in a run or by the agent's service after a sign-off. The command line sends any traces still waiting before it exits.
 - No product code reads `.env`. `npm run agent` passes it, as `uv run --env-file .env -m agent`, and the tests remove `DATABASE_URL` and the Langfuse keys from their environment.
 
 ## The dashboard and tests
 
-- `dashboard/`: React in the UnderCover brand, with light and dark mode following the system setting. Pages are addressed by the URL hash and refresh every 2 seconds.
+- `dashboard/`: React in the UnderCover brand, with light and dark mode following the system setting. Pages are addressed by the URL hash and refresh every second, so a payment after a sign-off shows within a few seconds.
   - The queue (`#/`) shows the number of claims in each of the five states (Waiting, In progress, Waiting for sign-off, Decided, Left for a handler), the agent's to-do list for the latest run, and every claim with its state, decision and payout. The to-do list shows whether the run is running, finished or stopped, when it started, its cap, how many items are done, each item with its status, and the summary when the run ends.
   - The claim page (`#/claims/<id>`) shows the claim in full, its policy and the customer's earlier claims, the agent's decision and payment, what the agent read, and the agent's steps as they happen, with any problem shown as an alert. On a claim waiting for sign-off, a handler chooses their name and presses "Sign off $1,150.00". Until the agent pays, the panel says who signed off and when, and that the agent is picking the claim back up to pay it. Once paid, it shows the payment with who signed it off and when.
   - The instructions page (`#/instructions`) shows the instructions for running the queue and for working a claim, exactly as the agent receives them, read only.
@@ -54,12 +54,14 @@ An approval over $1,000 waits for a handler's sign-off, and as soon as a handler
   - `npm run agent -- CLM-1001` works one claim, including one left for a handler, or carries it on if it was stopped partway.
 
   A run prints one line per claim as it goes, then its summary. Only one run works at a time. Ctrl-C stops a run at once, and the next run closes it as stopped and carries on with its claims first.
+- A sign-off on the dashboard is picked up by the agent's service, which `npm run dev` starts, and its line appears in the `[agent]` output. If the service isn't running, the next run picks the claim up.
 - `npm run reset` seeds the records again, with every claim waiting. On Supabase it drops the `undercover` schema with everything in it and creates it again. On SQLite it deletes the database file. It says where it seeded, never the connection string.
 - `npm run check` runs every check.
 
 ## Not built yet
 
 - Measuring the agent's accuracy against the handlers' decisions in `data/evals/`.
-- Starting a run from the dashboard, and working claims in parallel.
+- Starting a run from the dashboard or the agent's service, and working claims in parallel.
+- The agent's service looking for stopped claims when it starts. Runs do that.
 - Rejecting a held payout. A handler can only sign off for now.
 - Sign-in, real payments and messages to customers, as `docs/SPEC.md` says.

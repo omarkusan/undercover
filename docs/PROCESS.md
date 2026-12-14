@@ -1,12 +1,12 @@
 # Process
 
-`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts the backend and the dashboard.
+`uv sync` and `npm install` at the repo root install everything, including a git pre-commit hook. `npm run dev` starts three servers: the backend, the agent's service and the dashboard. It passes `.env` to the backend and the agent's service, with `uv run --env-file .env`, as `npm run agent` and `npm run reset` do. No product code reads `.env`, and the tests never see it.
 
 `npm run check` runs every check:
 
 - Python: ruff (lint and format), pyright, and pytest with 80% coverage
 - TypeScript: ESLint, Prettier, tsc, and vitest with 80% coverage
-- Playwright end-to-end tests
+- Playwright end-to-end tests, with their own backend on SQLite and a stand-in for the agent's service on port 8003, so they never reach Supabase or the servers `npm run dev` starts
 
 The pre-commit hook runs the format, lint, type and unit test checks on every commit.
 

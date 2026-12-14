@@ -27,6 +27,8 @@ MAX_MODEL_CALLS = 30
 SCHEMA = "undercover"
 MAX_CONNECTIONS = 4
 
+Pool = ConnectionPool[Connection[DictRow]]
+
 
 class ClaimState(TypedDict):
     """What the graph keeps for one claim."""
@@ -141,13 +143,18 @@ def build(checkpointer: BaseCheckpointSaver[Any]) -> CompiledStateGraph[Any, Any
 
 
 @cache
-def pool(url: str) -> ConnectionPool[Connection[DictRow]]:
-    """At most 4 connections to Supabase, with the lab's settings, in our schema."""
-    return ConnectionPool(
+def pool(url: str) -> Pool:
+    """At most 4 connections to Supabase, with the lab's settings, in our schema.
+
+    Each connection is checked before it's handed out, so one Supabase has
+    closed is replaced rather than failing a claim.
+    """
+    return Pool(
         url,
         min_size=1,
         max_size=MAX_CONNECTIONS,
         open=True,
+        check=Pool.check_connection,
         kwargs={
             "autocommit": True,
             "prepare_threshold": 0,
@@ -157,8 +164,9 @@ def pool(url: str) -> ConnectionPool[Connection[DictRow]]:
     )
 
 
+@cache
 def checkpointer() -> BaseCheckpointSaver[Any]:
-    """LangGraph's Postgres checkpointer, with its tables set up if they're missing."""
+    """LangGraph's Postgres checkpointer, with its tables set up once per process."""
     saver = PostgresSaver(pool(os.environ["DATABASE_URL"]))
     saver.setup()
     return saver

@@ -11,7 +11,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
-from langfuse import get_client
+from langfuse import get_client, propagate_attributes
 from langfuse.langchain import CallbackHandler
 from langgraph.types import Command, StateSnapshot
 from pydantic import SecretStr
@@ -41,7 +41,6 @@ def tracing(claim_id: str, thread_id: str) -> RunnableConfig:
     config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
     if os.getenv("LANGFUSE_PUBLIC_KEY"):
         config["callbacks"] = [CallbackHandler()]
-        config["metadata"] = {"langfuse_session_id": f"{claim_id}:{thread_id}"}
         config["run_name"] = claim_id
     return config
 
@@ -87,7 +86,12 @@ def stream(claim_id: str, thread_id: str, start: Any, llm: BaseChatModel | None)
     claim_graph = graph.build(graph.checkpointer())
     context = graph.ClaimContext(model=llm or model(), instructions=instructions())
     reply = ""
-    with tools.backend() as client:
+    # The session is set on every span, so it holds when the queue agent works
+    # the claim too. Langfuse reads the session from metadata only at the root.
+    session = propagate_attributes(
+        session_id=f"{claim_id}:{thread_id}", trace_name=claim_id
+    )
+    with tools.backend() as client, session:
         for update in claim_graph.stream(
             start,
             tracing(claim_id, thread_id),
@@ -116,13 +120,20 @@ def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
 
 
 def carry_on(claim_id: str, llm: BaseChatModel | None = None) -> str:
-    """Carry a claim on from its last saved step, on its own thread. A claim waiting
-    for its sign-off is resumed with the handler who signed it off."""
+    """Carry a claim on from its last saved step, on its own thread."""
     claim = get_claim(claim_id)
+    return resume(claim, saved_state(claim), llm)
+
+
+def resume(
+    claim: dict[str, Any], state: StateSnapshot, llm: BaseChatModel | None
+) -> str:
+    """Stream the claim's graph on from its saved state. A claim waiting for its
+    sign-off is resumed with the handler who signed it off."""
     start = None
-    if saved_state(claim).interrupts:
+    if state.interrupts:
         start = Command(resume={"handler": claim["signed_off_by"]})
-    return stream(claim_id, claim["thread_id"], start, llm)
+    return stream(claim["claim_id"], claim["thread_id"], start, llm)
 
 
 def saved_state(claim: dict[str, Any]) -> StateSnapshot:
@@ -169,12 +180,12 @@ def work(claim_id: str, llm: BaseChatModel | None = None) -> str:
     """Work one claim: carry it on if it has saved progress, or start it on a new
     thread. Release it if it fails before it's decided."""
     claim = get_claim(claim_id)
-    carrying_on = claim["status"] == "in_progress" and has_saved_progress(claim)
-    thread_id = claim["thread_id"] if carrying_on else str(uuid4())
+    state = saved_state(claim) if claim["status"] == "in_progress" else None
+    thread_id = claim["thread_id"] if state and state.next else str(uuid4())
     problem = "The claim agent finished without deciding the claim."
     try:
-        if carrying_on:
-            carry_on(claim_id, llm)
+        if state and state.next:
+            resume(claim, state, llm)
         else:
             run(claim_id, thread_id, llm)
     except Exception as error:  # one bad claim must never stop the run
