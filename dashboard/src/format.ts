@@ -27,6 +27,13 @@ const dollars = new Intl.NumberFormat("en-US", {
   currency: "USD",
 });
 
+const modelCost = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
+
 const calendarDay = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
   timeZone: "UTC",
@@ -41,6 +48,19 @@ const clock = new Intl.DateTimeFormat("en-US", { timeStyle: "medium" });
 
 export function money(amount: number): string {
   return dollars.format(amount);
+}
+
+/** A model's cost, to a hundredth of a cent, such as $0.0123. */
+export function cost(amount: number): string {
+  return modelCost.format(amount);
+}
+
+/** A number of seconds, shown as 42s, or as 3m 05s from a minute up. */
+export function duration(seconds: number): string {
+  const whole = Math.round(seconds);
+  if (whole < 60) return `${String(whole)}s`;
+  const minutes = Math.floor(whole / 60);
+  return `${String(minutes)}m ${String(whole % 60).padStart(2, "0")}s`;
 }
 
 /** A calendar date such as 2026-06-24, shown as Jun 24, 2026. */

@@ -246,22 +246,22 @@ The brief was written against a build that differs from ours in a few names. I f
 
 **Success criteria**
 
-- [ ] `uv run pytest backend` passes, with tests that:
-  - [ ] a start reaches a stand-in for the service with N, returns its run id, and writes no run of its own
-  - [ ] the service's 409 comes back as a 409 with its message
-  - [ ] with the service unreachable, the start answers 503 and says the service isn't running
-  - [ ] N of 0 or 26 returns 422 and reaches nothing
-  - [ ] the pick-up after a sign-off still works from `backend/agent_service.py`
-- [ ] Vitest passes for the start form (3 to start with, 1 to 25, the N it sends, the refusal, the service that isn't running) and for the run panel (running, finished with its summary, stopped, the cost and the times). Dashboard coverage stays at least 80%.
-- [ ] `e2e/run.spec.ts` passes:
-  - [ ] Choosing 7 and pressing "Start dispatch" reaches the stand-in on port 8003 with `max_concurrency` 7.
-  - [ ] A dispatch played out through the API, with two claims, their decisions, model calls and work times, shows each claim and its state in the panel without a reload. When it finishes, the panel shows the summary, the model cost and the time.
-- [ ] `npm run e2e` passes twice in a row.
-- [ ] In the browser with the Playwright MCP server, with a dispatch made through the dev backend's API and no model:
-  - [ ] The panel has no horizontal scroll at 1280 pixels wide and at 390.
-  - [ ] I take a screenshot in light mode and one in dark mode, and check them against `docs/BRAND.md`.
-  - [ ] With only the backend and the dashboard running, pressing "Start dispatch" says the agent's service isn't running. Then `npm run reset`.
-- [ ] `npm run check` passes.
+- [x] `uv run pytest backend` passes, with tests that:
+  - [x] a start reaches a stand-in for the service with N, returns its run id, and writes no run of its own
+  - [x] the service's 409 comes back as a 409 with its message
+  - [x] with the service unreachable, the start answers 503 and says the service isn't running
+  - [x] N of 0 or 26 returns 422 and reaches nothing
+  - [x] the pick-up after a sign-off still works from `backend/agent_service.py`
+- [x] Vitest passes for the start form (3 to start with, 1 to 25, the N it sends, the refusal, the service that isn't running) and for the run panel (running, finished with its summary, stopped, the cost and the times). Dashboard coverage stays at least 80%.
+- [x] `e2e/run.spec.ts` passes:
+  - [x] Choosing 7 and pressing "Start dispatch" reaches the stand-in on port 8003 with `max_concurrency` 7.
+  - [x] A dispatch played out through the API, with two claims, their decisions, model calls and work times, shows each claim and its state in the panel without a reload. When it finishes, the panel shows the summary, the model cost and the time.
+- [x] `npm run e2e` passes twice in a row.
+- [x] In the browser with the Playwright MCP server, with a dispatch made through the dev backend's API and no model:
+  - [x] The panel has no horizontal scroll at 1280 pixels wide and at 390.
+  - [x] I take a screenshot in light mode and one in dark mode, and check them against `docs/BRAND.md`.
+  - [x] With only the backend and the dashboard running, pressing "Start dispatch" says the agent's service isn't running. Then `npm run reset`.
+- [x] `npm run check` passes.
 
 ## Phase 4: Evaluations
 

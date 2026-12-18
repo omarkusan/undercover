@@ -7,8 +7,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import update
 
 from agent import dispatcher, graph, service, tools
+from backend import agent_service as service_client
 from backend import db
-from backend import main as backend
 from backend.main import app
 
 SECRETS = (
@@ -78,8 +78,8 @@ def pick_ups(monkeypatch):
         return httpx.Response(202)
 
     monkeypatch.setattr(
-        backend,
-        "agent_service",
+        service_client,
+        "client",
         lambda: httpx.Client(
             base_url="http://agent", transport=httpx.MockTransport(pick_up)
         ),
@@ -90,7 +90,7 @@ def pick_ups(monkeypatch):
 @pytest.fixture
 def agent_service(monkeypatch):
     """The backend tells the agent's own service about each sign-off."""
-    monkeypatch.setattr(backend, "agent_service", lambda: TestClient(service.app))
+    monkeypatch.setattr(service_client, "client", lambda: TestClient(service.app))
     return TestClient(service.app)
 
 

@@ -1,5 +1,14 @@
 import { expect, it } from "vitest";
-import { dateTime, day, money, reading, time, words } from "./format";
+import {
+  cost,
+  dateTime,
+  day,
+  duration,
+  money,
+  reading,
+  time,
+  words,
+} from "./format";
 
 it("shows money in US dollars", () => {
   expect(money(1250)).toBe("$1,250.00");
@@ -24,4 +33,17 @@ it("splits a reading into its title and text", () => {
     reading("Policy wording, section 3: Trip Delay\n\nWe pay.\n\nMore."),
   ).toEqual(["Policy wording, section 3: Trip Delay", "We pay.\n\nMore."]);
   expect(reading("Just a title")).toEqual(["Just a title", ""]);
+});
+
+it("shows a model's cost to a hundredth of a cent", () => {
+  expect(cost(0.01234)).toBe("$0.0123");
+  expect(cost(0.5)).toBe("$0.50");
+  expect(cost(0)).toBe("$0.00");
+});
+
+it("shows seconds, and minutes from a minute up", () => {
+  expect(duration(4.4)).toBe("4s");
+  expect(duration(59.4)).toBe("59s");
+  expect(duration(65)).toBe("1m 05s");
+  expect(duration(754.6)).toBe("12m 35s");
 });

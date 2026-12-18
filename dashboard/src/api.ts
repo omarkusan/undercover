@@ -87,6 +87,50 @@ export interface Step {
   created_at: string;
 }
 
+export type RunStatus = "running" | "finished" | "stopped";
+
+export interface RunClaim {
+  claim_id: string;
+  customer_name: string;
+  status: ClaimStatus;
+  decision: Decision | null;
+  payout: number | null;
+  paid_amount: number | null;
+  started_at: string | null;
+  seconds: number;
+  cost: number;
+}
+
+export interface RunSummary {
+  approved: number;
+  declined: number;
+  referred: number;
+  waiting_for_sign_off: { claim_id: string; payout: number }[];
+  left_for_handler: string[];
+  in_progress: string[];
+}
+
+export interface Dispatch {
+  run_id: string;
+  number: number;
+  kind: "dispatch";
+  status: RunStatus;
+  max_concurrency: number;
+  model: string;
+  reasoning_effort: "low" | "none";
+  started_at: string;
+  finished_at: string | null;
+  claims: RunClaim[];
+  seconds: number;
+  agent_seconds: number;
+  cost: number;
+  summary: RunSummary | null;
+}
+
+export interface Started {
+  run_id: string;
+}
+
 export interface Instructions {
   name: string;
   title: string;
@@ -123,6 +167,9 @@ export const api = {
     request<PreviousClaim[]>(`/api/customers/${customerId}/claims`),
   handlers: () => request<Handler[]>("/api/handlers"),
   instructions: () => request<Instructions[]>("/api/instructions"),
+  latestDispatch: () => request<Dispatch | null>("/api/dispatches/latest"),
+  startDispatch: (claimAgents: number) =>
+    post<Started>("/api/dispatches/start", { max_concurrency: claimAgents }),
   signOff: (claimId: string, handlerId: string) =>
     post<Claim>(`/api/claims/${claimId}/sign-off`, { handler_id: handlerId }),
 };

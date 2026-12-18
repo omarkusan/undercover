@@ -8,18 +8,27 @@ import type {
   Step,
 } from "./api";
 
+/** An answer with a status of its own, such as a refusal. */
+export class Reply {
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+  ) {}
+}
+
+function replyTo(routes: Record<string, unknown>, key: string): Reply {
+  if (!(key in routes)) return new Reply(404, { detail: "Not found" });
+  const found = routes[key];
+  return found instanceof Reply ? found : new Reply(200, found);
+}
+
 /** Answer fetch from a table of paths, as the backend would. POSTs are keyed "POST /path". */
 export function stubApi(routes: Record<string, unknown>) {
   const fetchMock = vi.fn((path: string, init?: RequestInit) => {
     const key = init?.method === "POST" ? `POST ${path}` : path;
-    const found = key in routes;
+    const reply = replyTo(routes, key);
     return Promise.resolve(
-      new Response(
-        JSON.stringify(found ? routes[key] : { detail: "Not found" }),
-        {
-          status: found ? 200 : 404,
-        },
-      ),
+      new Response(JSON.stringify(reply.body), { status: reply.status }),
     );
   });
   vi.stubGlobal("fetch", fetchMock);

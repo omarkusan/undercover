@@ -1,28 +1,22 @@
 """The UnderCover backend."""
 
-import logging
-import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
-import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
 
-from backend import db, documents, payout
+from backend import agent_service, db, documents, payout
 
 Database = Annotated[Connection, Depends(db.database, scope="function")]
 INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
 AGENT_PARTS = [("claim", "Working a claim")]
 MAX_CLAIM_AGENTS = 25
 MAX_ATTEMPTS = 2
-AGENT_URL = "http://127.0.0.1:8002"
-PICK_UP_TIMEOUT = 5
-logger = logging.getLogger(__name__)
 STATES = {
     "waiting": "waiting",
     "in_progress": "in progress",
@@ -142,22 +136,6 @@ def cents(amount: float) -> int:
     return round(amount * 100)
 
 
-def agent_service() -> httpx.Client:
-    """Return a client for the agent's service, at UNDERCOVER_AGENT if set."""
-    url = os.getenv("UNDERCOVER_AGENT", AGENT_URL)
-    return httpx.Client(base_url=url, timeout=PICK_UP_TIMEOUT)
-
-
-def tell_the_agent(claim_id: str) -> None:
-    """Tell the agent's service a claim was signed off, so it picks the claim back
-    up. The sign-off stands if the service can't be reached."""
-    try:
-        with agent_service() as client:
-            client.post(f"/claims/{claim_id}/pick-up").raise_for_status()
-    except httpx.HTTPError as error:
-        logger.warning("The agent's service didn't pick up %s: %s", claim_id, error)
-
-
 class Start(BaseModel):
     thread_id: str = Field(min_length=1)
 
@@ -179,6 +157,10 @@ class NewDispatch(BaseModel):
     model: str = Field(min_length=1)
     reasoning_effort: Literal["low", "none"]
     claim_ids: list[str]
+
+
+class DispatchStart(BaseModel):
+    max_concurrency: int = Field(ge=1, le=MAX_CLAIM_AGENTS)
 
 
 class RunEnd(BaseModel):
@@ -510,7 +492,7 @@ def sign_off_claim(
         signed_off_at=now(),
     )
     connection.commit()
-    later.add_task(tell_the_agent, claim_id)
+    later.add_task(agent_service.pick_up, claim_id)
     return find_claim(connection, claim_id)
 
 
@@ -625,6 +607,14 @@ def create_dispatch(new: NewDispatch, connection: Database) -> dict[str, Any]:
             ],
         )
     return run_report(connection, find_run(connection, new.run_id))
+
+
+@app.post("/api/dispatches/start", operation_id="start_dispatch", status_code=202)
+def start_dispatch(start: DispatchStart) -> dict[str, Any]:
+    """Ask the agent's service to start a dispatch with up to N claim agents at once."""
+    return agent_service.start(
+        "dispatch", "/dispatches", {"max_concurrency": start.max_concurrency}
+    )
 
 
 @app.get("/api/dispatches/latest", operation_id="get_latest_dispatch")

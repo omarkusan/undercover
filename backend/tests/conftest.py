@@ -1,8 +1,11 @@
+import json
+from types import SimpleNamespace
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import db, main
+from backend import agent_service, db
 from backend.main import app
 
 
@@ -20,17 +23,26 @@ def stand_in(answer):
 
 
 @pytest.fixture(autouse=True)
-def pick_ups(monkeypatch):
-    """A stand-in for the agent's service, which keeps the claims it's told about,
-    so the tests never reach the one `npm run dev` starts."""
-    claims = []
+def agent_calls(monkeypatch):
+    """A stand-in for the agent's service, which keeps each claim it's asked to
+    pick up and each run it's asked to start, so the tests never reach the one
+    `npm run dev` starts."""
+    calls = SimpleNamespace(pick_ups=[], starts=[])
 
-    def pick_up(request):
-        claims.append(request.url.path.split("/")[2])
-        return httpx.Response(202)
+    def answer(request):
+        if request.url.path.startswith("/claims/"):
+            calls.pick_ups.append(request.url.path.split("/")[2])
+            return httpx.Response(202)
+        calls.starts.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(202, json={"run_id": "dispatch-1a2b3c4d"})
 
-    monkeypatch.setattr(main, "agent_service", stand_in(pick_up))
-    return claims
+    monkeypatch.setattr(agent_service, "client", stand_in(answer))
+    return calls
+
+
+@pytest.fixture
+def pick_ups(agent_calls):
+    return agent_calls.pick_ups
 
 
 @pytest.fixture

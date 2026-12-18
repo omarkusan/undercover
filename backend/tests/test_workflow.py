@@ -2,10 +2,10 @@ import httpx
 import pytest
 from sqlalchemy import select, update
 
-from backend import db, main
+from backend import agent_service, db
 from backend.tests.conftest import stand_in
 
-AGENT_SERVICE = main.agent_service  # the real one, before the tests' stand-in
+AGENT_SERVICE = agent_service.client  # the real one, before the tests' stand-in
 
 
 def start(client, claim_id="CLM-1001", thread_id="thread-1"):
@@ -263,7 +263,7 @@ def test_the_agent_is_told_only_once_the_sign_off_is_saved(client, monkeypatch):
             )
         return httpx.Response(202)
 
-    monkeypatch.setattr(main, "agent_service", stand_in(read_the_claim))
+    monkeypatch.setattr(agent_service, "client", stand_in(read_the_claim))
     start(client)
     decide(client, payout=1250)
     sign_off(client)
@@ -274,7 +274,7 @@ def test_the_sign_off_stands_when_the_agent_cannot_be_reached(client, monkeypatc
     def unreachable(request):
         raise httpx.ConnectError("Connection refused")
 
-    monkeypatch.setattr(main, "agent_service", stand_in(unreachable))
+    monkeypatch.setattr(agent_service, "client", stand_in(unreachable))
     start(client)
     decide(client, payout=1250)
     response = sign_off(client)

@@ -1,5 +1,7 @@
 import { api } from "./api";
+import { DispatchPanel } from "./DispatchPanel";
 import { STATES, day, decisionLabels, money, words } from "./format";
+import { RunPanel } from "./RunPanel";
 import { StatusChip } from "./StatusChip";
 import { useData } from "./useData";
 
@@ -28,6 +30,8 @@ export function QueuePage() {
               </li>
             ))}
           </ul>
+          <DispatchPanel />
+          <RunPanel />
           <section className="panel table-scroll" aria-label="Claims">
             <table>
               <thead>
