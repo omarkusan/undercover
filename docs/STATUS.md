@@ -1,6 +1,6 @@
 # Status
 
-The pilot from `docs/PLAN.md`, the harness from `docs/PLAN_HARNESS.md` and durable state from `docs/PLAN_DURABLE.md` are built, and `docs/PLAN_SWARM.md` is being built: phases 1 to 5 of 6 are done: GPT-6 Luna with the cost and time of every claim, the dispatcher in place of the queue agent, starting a dispatch from the dashboard, evaluations, and the scoreboard. Built so far: the payout rules in the backend, every claim traced in Langfuse, our records on Supabase, the claim agent as a LangGraph graph with its progress saved, and the pause for a handler's sign-off with the agent's service that picks the claim back up. A dispatch works every claim in progress and every waiting claim, oldest submitted first, with up to N claim agents at once. Each claim agent looks up the wording and the manual section by section, and failures are put right on their own. A dispatch that's stopped partway is carried on by the next from the last step each claim agent saved.
+The pilot from `docs/PLAN.md`, the harness from `docs/PLAN_HARNESS.md` and durable state from `docs/PLAN_DURABLE.md` are built, and so is the swarm from `docs/PLAN_SWARM.md`: GPT-6 Luna with the cost and time of every claim, the dispatcher in place of the queue agent, starting a dispatch from the dashboard, evaluations, and the scoreboard. Built so far: the payout rules in the backend, every claim traced in Langfuse, our records on Supabase, the claim agent as a LangGraph graph with its progress saved, and the pause for a handler's sign-off with the agent's service that picks the claim back up. A dispatch works every claim in progress and every waiting claim, oldest submitted first, with up to N claim agents at once. Each claim agent looks up the wording and the manual section by section, and failures are put right on their own. A dispatch that's stopped partway is carried on by the next from the last step each claim agent saved.
 
 An approval over $1,000 waits for a handler's sign-off, and as soon as a handler signs off on the dashboard, the agent's service picks the claim back up and pays it. The backend uses Supabase when `DATABASE_URL` is in its environment, which `npm run dev` passes from `.env`. Run `npm run reset` once to create and seed the `undercover` schema. Close any notebook connected to Supabase before a dispatch: the free plan allows 15 connections, and the backend, the agent's service and `npm run agent` use at most 4 each.
 
@@ -63,6 +63,15 @@ An approval over $1,000 waits for a handler's sign-off, and as soon as a handler
 - A sign-off on the dashboard is picked up by the agent's service, which `npm run dev` starts, and its line appears in the `[agent]` output. If the service isn't running, the next dispatch picks the claim up.
 - `npm run reset` seeds the records again, with every claim waiting, and the answer key with them. Run it after pulling a change to the tables, since the backend only creates tables that are missing. On Supabase it drops the `undercover` schema with everything in it and creates it again. On SQLite it deletes the database file. It says where it seeded, never the connection string.
 - `npm run check` runs every check.
+
+## How it runs
+
+From the live runs on Supabase with GPT-6 Luna, after one reseed:
+
+- A dispatch at N=3 took about 30 seconds a claim. Stopped partway with `kill -9` on the agent's service, it was marked stopped when `npm run dev` started again, and a dispatch at N=25 carried its two claims in progress on as the same attempts, on the same threads. It started its other 17 claims within a second of each other and took 108 seconds, against about 27 minutes of its claims' times added up.
+- At N=25 each claim took about 90 seconds, three times as long as at N=3. The model isn't why: each call took about 1.3 seconds at N=3 and 1.6 at N=25. The rest is the wait for one of 4 connections. A claim's checkpoint saves take about 3.5 seconds alone and 16 with 19 at once, 13 of them waiting for the agent's pool, and a backend call takes 0.25 seconds alone and 1.4 with 19 at once, waiting for the backend's pool. Supabase never showed more than 9 connections for postgres during the dispatch, and no claim failed for want of one.
+- A sign-off on the dashboard showed as paid in under 5 seconds.
+- The evaluation set at N=25: 84% of decisions right, 80% with the payout too, $1,842 in mistakes, 88% straight through, $0.0011 of model cost and 111 seconds a claim, 127 seconds in all. The held-out set's five tiny claims at N=5: all five right, 80% straight through, 40 seconds in all. The queue's counts were the same before and after.
 
 ## Not built yet
 

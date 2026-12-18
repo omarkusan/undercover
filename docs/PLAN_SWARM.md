@@ -327,20 +327,20 @@ The brief was written against a build that differs from ours in a few names. I f
 
 **Success criteria**
 
-- [ ] A dispatch stopped partway and carried on:
-  - [ ] I start a dispatch at N=3 on the queue page. Partway through, I stop it with `kill -9 $(lsof -ti tcp:8002)`, which kills uvicorn's reloader and its worker, so `npm run dev` stops the others. Then I start `npm run dev` again, and the run panel shows the first dispatch stopped.
-  - [ ] A dispatch at N=25 carries on the claims left in progress as the same attempts, with the same threads and attempts. It works the rest with 25 at once, which the claims' start times show.
-  - [ ] Its run takes well under the sum of its claims' times.
-  - [ ] Comparing claims worked from the start, each takes about as long at N=25 as at N=3. If they're slower, I find where the time goes and report it, keeping to 4 connections: the wait for a connection in each pool, the model's latency in Langfuse, and the backend's response times.
-  - [ ] Claims held for sign-off wait. A sign-off on the dashboard shows as paid within five seconds.
-  - [ ] No claim fails for want of a database connection: through the Supabase MCP server, no problem step names a pool or connection error.
-  - [ ] Checked several times during the dispatch, Supabase shows no more than 12 connections whose user is postgres in `pg_stat_activity`.
-  - [ ] Through Langfuse's API, the claims of the N=25 dispatch are found together by its tag.
-- [ ] Two evaluations:
-  - [ ] An evaluation of the evaluation set at N=25 and one of the held-out set's five `tiny` claims at N=5 appear on the scoreboard with every measure.
-  - [ ] The queue page's counts are the same before and after them.
-- [ ] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the product as it now is. `docs/CODE_STANDARDS.md` stays as it is, as explained under "Names in the brief and in our build".
-- [ ] `npm run check` passes with `.env` moved aside, and I put it back afterwards. Then I report the results.
+- [x] A dispatch stopped partway and carried on:
+  - [x] I start a dispatch at N=3 on the queue page. Partway through, I stop it with `kill -9 $(lsof -ti tcp:8002)`, which kills uvicorn's reloader and its worker, so `npm run dev` stops the others. Then I start `npm run dev` again, and the run panel shows the first dispatch stopped.
+  - [x] A dispatch at N=25 carries on the claims left in progress as the same attempts, with the same threads and attempts. It works the rest with 25 at once, which the claims' start times show.
+  - [x] Its run takes well under the sum of its claims' times.
+  - [x] Comparing claims worked from the start, each takes about as long at N=25 as at N=3. If they're slower, I find where the time goes and report it, keeping to 4 connections: the wait for a connection in each pool, the model's latency in Langfuse, and the backend's response times.
+  - [x] Claims held for sign-off wait. A sign-off on the dashboard shows as paid within five seconds.
+  - [x] No claim fails for want of a database connection: through the Supabase MCP server, no problem step names a pool or connection error.
+  - [x] Checked several times during the dispatch, Supabase shows no more than 12 connections whose user is postgres in `pg_stat_activity`.
+  - [x] Through Langfuse's API, the claims of the N=25 dispatch are found together by its tag.
+- [x] Two evaluations:
+  - [x] An evaluation of the evaluation set at N=25 and one of the held-out set's five `tiny` claims at N=5 appear on the scoreboard with every measure.
+  - [x] The queue page's counts are the same before and after them.
+- [x] `docs/SPEC.md`, `docs/TECH_STACK.md`, `docs/PROCESS.md` and `docs/STATUS.md` describe the product as it now is. `docs/CODE_STANDARDS.md` stays as it is, as explained under "Names in the brief and in our build".
+- [x] `npm run check` passes with `.env` moved aside, and I put it back afterwards. Then I report the results.
 
 ## Not in this plan
 
