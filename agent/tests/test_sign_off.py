@@ -13,7 +13,7 @@ def claim(client, claim_id="CLM-1001"):
 def held(client):
     """Work CLM-1001 to an approval of $1,250.00, which waits for a sign-off."""
     model = stub(*reads(), decision("approve", 1250.0), AIMessage(content="Held."))
-    return main.work("CLM-1001", model)
+    return main.work("CLM-1001", None, model)
 
 
 def sign_off(client, handler_id="HND-01"):

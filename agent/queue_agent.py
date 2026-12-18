@@ -84,7 +84,7 @@ def work_claim(claim_id: str, runtime: ToolRuntime[QueueRun]) -> str:
             f" {len(run.worked)}, so {claim_id} stays waiting."
         )
     run.worked.add(claim_id)
-    return main.work(claim_id)
+    return main.work(claim_id, run.run_id)
 
 
 def missed_claims(run: QueueRun) -> list[str]:
@@ -134,7 +134,7 @@ def carry_on_stopped_claims(run_id: str) -> list[str]:
             continue
         claim = main.get_claim(summary["claim_id"])
         if main.has_saved_progress(claim):
-            lines.append(main.work(claim["claim_id"]))
+            lines.append(main.work(claim["claim_id"], run_id))
             print(lines[-1], flush=True)
             continue
         with tools.backend() as client:

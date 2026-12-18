@@ -23,7 +23,7 @@ app = FastAPI(title="UnderCover Agent", lifespan=lifespan)
 
 def carry_on(claim_id: str) -> None:
     """Carry the claim on from where it stopped, and print its line."""
-    print(main.work(claim_id), flush=True)
+    print(main.work(claim_id, None), flush=True)
 
 
 @app.get("/health", operation_id="health")

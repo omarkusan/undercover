@@ -37,7 +37,7 @@ def main(args: list[str]) -> None:
     )
     options = parser.parse_args(args)
     for claim_id in options.claim_ids:
-        print(agent.work(claim_id), flush=True)
+        print(agent.work(claim_id, None), flush=True)
     if options.claim_ids:
         return
     max_claims = waiting_count() if options.max_claims is None else options.max_claims

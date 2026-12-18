@@ -51,3 +51,14 @@ def reads():
 
 def stub(*replies):
     return StubModel(messages=iter(replies))
+
+
+def priced(message, input_tokens, output_tokens, cost):
+    """A reply carrying its tokens, and its cost as OpenRouter reports it."""
+    message.usage_metadata = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": input_tokens + output_tokens,
+    }
+    message.response_metadata = {"token_usage": {"cost": cost}}
+    return message

@@ -31,7 +31,7 @@ def test_a_model_error_is_tried_again_within_the_claim(client):
         decision("decline", 0),
         AIMessage(content="Declined."),
     )
-    assert main.work("CLM-1001", model) == "CLM-1001: decline, payout $0.00."
+    assert main.work("CLM-1001", None, model) == "CLM-1001: decline, payout $0.00."
     assert claim(client)["status"] == "decided"
     assert claim(client)["attempts"] == 1
     assert len(model.received) == 3
@@ -39,7 +39,7 @@ def test_a_model_error_is_tried_again_within_the_claim(client):
 
 def test_a_claim_whose_model_keeps_failing_goes_back_in_the_queue(client):
     model = failing()
-    line = main.work("CLM-1001", model)
+    line = main.work("CLM-1001", None, model)
     assert len(model.received) == 4
     assert line == (
         "CLM-1001 failed: TimeoutError: The model took too long. "
@@ -52,15 +52,15 @@ def test_a_claim_whose_model_keeps_failing_goes_back_in_the_queue(client):
 
 
 def test_a_claim_that_fails_twice_is_left_for_a_handler(client):
-    main.work("CLM-1001", failing())
-    line = main.work("CLM-1001", failing())
+    main.work("CLM-1001", None, failing())
+    line = main.work("CLM-1001", None, failing())
     assert line.endswith("Left for a handler after 2 attempts.")
     assert claim(client)["status"] == "left_for_handler"
     assert kinds(client) == ["problem", "problem"]
 
 
 def test_a_claim_agent_that_stops_without_deciding_is_released(client):
-    line = main.work("CLM-1001", stub(AIMessage(content="I'm not sure.")))
+    line = main.work("CLM-1001", None, stub(AIMessage(content="I'm not sure.")))
     assert line == (
         "CLM-1001 failed: The claim agent finished without deciding the claim. "
         "Back in the queue for another try."
@@ -70,7 +70,7 @@ def test_a_claim_agent_that_stops_without_deciding_is_released(client):
 
 def test_a_claim_agent_going_round_in_circles_is_stopped(client):
     model = stub(*[call("get_claim", claim_id="CLM-1001") for _ in range(40)])
-    main.work("CLM-1001", model)
+    main.work("CLM-1001", None, model)
     assert len(model.received) == graph.MAX_MODEL_CALLS
     assert claim(client)["status"] == "waiting"
 
@@ -86,7 +86,7 @@ def test_a_tool_call_that_fails_once_is_tried_again(client, monkeypatch):
 
     monkeypatch.setattr(tools, "backend", lambda: Flaky(app))
     model = stub(*reads(), decision("decline", 0), AIMessage(content="Declined."))
-    assert main.work("CLM-1001", model) == "CLM-1001: decline, payout $0.00."
+    assert main.work("CLM-1001", None, model) == "CLM-1001: decline, payout $0.00."
     assert not failures
     steps = client.get("/api/claims/CLM-1001/steps").json()
     policy_steps = [step for step in steps if step["text"].startswith("get_policy")]
@@ -96,7 +96,7 @@ def test_a_tool_call_that_fails_once_is_tried_again(client, monkeypatch):
 
 def test_a_claim_that_fails_after_its_decision_is_carried_on_not_released(client):
     model = stub(*reads(), decision("approve", 420.0), *timeouts(4))
-    assert main.work("CLM-1001", model) == (
+    assert main.work("CLM-1001", None, model) == (
         "CLM-1001: approve, payout $420.00, not paid yet."
         " The next run carries on with it."
     )
@@ -106,7 +106,9 @@ def test_a_claim_that_fails_after_its_decision_is_carried_on_not_released(client
     assert "problem" not in kinds(client)
 
     again = stub(decision("decline", 0), AIMessage(content="Approved $420.00."))
-    assert main.work("CLM-1001", again) == "CLM-1001: approve, payout $420.00, paid."
+    assert (
+        main.work("CLM-1001", None, again) == "CLM-1001: approve, payout $420.00, paid."
+    )
     paid = claim(client)
     assert paid["decision"] == "approve"
     assert paid["paid_amount"] == 420.0

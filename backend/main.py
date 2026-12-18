@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal, Self
 
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from sqlalchemy import Connection, RowMapping, Table, insert, select, update
 
 from backend import db, documents, payout
@@ -181,6 +181,27 @@ class Todos(BaseModel):
 class RunEnd(BaseModel):
     status: Literal["finished", "stopped"]
     summary: str = Field(min_length=1)
+
+
+class ModelCall(BaseModel):
+    run_id: str | None
+    thread_id: str = Field(min_length=1)
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    cost: float = Field(ge=0)
+
+
+class WorkTime(BaseModel):
+    run_id: str | None
+    thread_id: str = Field(min_length=1)
+    started_at: AwareDatetime
+    finished_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def finishes_after_it_starts(self) -> Self:
+        if self.finished_at < self.started_at:
+            raise ValueError("A stretch of work can't finish before it starts")
+        return self
 
 
 class Decision(BaseModel):
@@ -373,6 +394,41 @@ def list_steps(claim_id: str, connection: Database) -> list[dict[str, Any]]:
         .order_by(db.steps.c.step_id)
     )
     return [dict(row) for row in rows.mappings()]
+
+
+@app.post("/api/claims/{claim_id}/model-calls", operation_id="record_model_call")
+def record_model_call(
+    claim_id: str, call: ModelCall, connection: Database
+) -> dict[str, Any]:
+    """Record the tokens and cost of one model call on a claim, with its run or none."""
+    find_claim(connection, claim_id)
+    row = connection.execute(
+        insert(db.model_calls)
+        .values(claim_id=claim_id, created_at=now(), **call.model_dump())
+        .returning(db.model_calls)
+    )
+    return dict(row.mappings().one())
+
+
+@app.post("/api/claims/{claim_id}/work-times", operation_id="record_work_time")
+def record_work_time(
+    claim_id: str, work: WorkTime, connection: Database
+) -> dict[str, Any]:
+    """Record a stretch of the agent's work on a claim, with its run or none."""
+    find_claim(connection, claim_id)
+    row = connection.execute(
+        insert(db.work_times)
+        .values(
+            claim_id=claim_id,
+            run_id=work.run_id,
+            thread_id=work.thread_id,
+            started_at=work.started_at.isoformat(),
+            finished_at=work.finished_at.isoformat(),
+            seconds=(work.finished_at - work.started_at).total_seconds(),
+        )
+        .returning(db.work_times)
+    )
+    return dict(row.mappings().one())
 
 
 @app.post("/api/claims/{claim_id}/decision", operation_id="decide_claim")

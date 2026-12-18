@@ -100,9 +100,9 @@ def test_the_to_do_list_fills_in_as_the_run_goes(client, claim_models, monkeypat
     seen = []
     work_claim = main.work
 
-    def watch(claim_id, llm=None):
+    def watch(claim_id, run_id, llm=None):
         seen.append(latest_run(client)["todos"])
-        return work_claim(claim_id, llm)
+        return work_claim(claim_id, run_id, llm)
 
     monkeypatch.setattr(main, "work", watch)
     queue = stub(

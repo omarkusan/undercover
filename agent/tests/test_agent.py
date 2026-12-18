@@ -26,7 +26,7 @@ def test_an_approval_within_the_limit_is_paid_by_the_pay_step(client, saved_prog
         decision("approve", 420.0),
         AIMessage(content="Approved $420.00."),
     )
-    assert main.run("CLM-1001", "thread-1", model) == "Approved $420.00."
+    assert main.run("CLM-1001", "thread-1", None, model) == "Approved $420.00."
     claim = client.get("/api/claims/CLM-1001").json()
     assert claim["status"] == "decided"
     assert claim["thread_id"] == "thread-1"
@@ -49,7 +49,7 @@ def test_the_claim_agent_cannot_pay(client):
         call("pay_claim", claim_id="CLM-1001", amount=420.0),
         AIMessage(content="I can't pay."),
     )
-    main.run("CLM-1001", "thread-1", model)
+    main.run("CLM-1001", "thread-1", None, model)
     [result] = [m for m in model.received[-1] if isinstance(m, ToolMessage)]
     assert result.text.startswith("Error: pay_claim is not a valid tool")
     assert client.get("/api/claims/CLM-1001").json()["paid_amount"] is None
@@ -57,7 +57,7 @@ def test_the_claim_agent_cannot_pay(client):
 
 def test_an_approval_over_the_limit_waits_for_a_sign_off_unpaid(client):
     model = stub(*reads(), decision("approve", 1250.0), AIMessage(content="Held."))
-    main.run("CLM-1001", "thread-1", model)
+    main.run("CLM-1001", "thread-1", None, model)
     claim = client.get("/api/claims/CLM-1001").json()
     assert claim["status"] == "waiting_for_sign_off"
     assert claim["paid_amount"] is None
@@ -65,7 +65,7 @@ def test_an_approval_over_the_limit_waits_for_a_sign_off_unpaid(client):
 
 def test_a_decline_pays_nothing_and_never_reaches_the_pay_step(client, saved_progress):
     model = stub(*reads(), decision("decline", 0), AIMessage(content="Declined."))
-    main.run("CLM-1001", "thread-1", model)
+    main.run("CLM-1001", "thread-1", None, model)
     claim = client.get("/api/claims/CLM-1001").json()
     assert claim["status"] == "decided"
     assert claim["decision"] == "decline"
@@ -91,7 +91,7 @@ def test_the_graph_has_the_nodes_of_the_claim_agent(saved_progress):
 
 def test_the_agent_works_from_the_instructions_the_backend_serves(client):
     model = stub(AIMessage(content="Done."))
-    main.run("CLM-1001", "thread-1", model)
+    main.run("CLM-1001", "thread-1", None, model)
     system = model.received[0][0]
     parts = client.get("/api/instructions").json()
     instructions = next(part["text"] for part in parts if part["name"] == "claim")
@@ -107,7 +107,7 @@ def test_a_section_the_agent_reads_is_recorded_as_a_reading(client):
         call("read_section", document="manual", section=99),
         AIMessage(content="Read."),
     )
-    main.run("CLM-1001", "thread-1", model)
+    main.run("CLM-1001", "thread-1", None, model)
     readings = [
         step
         for step in client.get("/api/claims/CLM-1001/steps").json()
@@ -134,19 +134,23 @@ def test_a_model_reply_with_text_and_tool_calls_is_two_steps():
 
 
 def test_the_command_line_works_the_claims_given(monkeypatch, capsys):
-    monkeypatch.setattr(main, "work", lambda claim_id: f"{claim_id}: decline.")
+    monkeypatch.setattr(main, "work", lambda claim_id, run_id: f"{claim_id}: decline.")
     cli.main(["CLM-1005", "CLM-1001"])
     assert capsys.readouterr().out == "CLM-1005: decline.\nCLM-1001: decline.\n"
 
 
-def test_model_name(monkeypatch):
+def test_the_model_is_gpt_6_luna_with_low_effort_unless_model_name_is_set(
+    monkeypatch,
+):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    assert main.model().model_name == "deepseek/deepseek-v4.1-flash"
+    assert main.model().model_name == "openai/gpt-6-luna"
     assert main.model().reasoning_effort == "low"
+    assert main.model_settings() == ("openai/gpt-6-luna", "low")
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
     assert main.model().model_name == "openrouter/free"
     assert main.model().reasoning_effort is None
+    assert main.model_settings() == ("openrouter/free", "none")
 
 
 def test_the_payout_tool_works_out_the_payout_through_the_backend(client):
@@ -169,7 +173,7 @@ def test_the_payout_tool_works_out_the_payout_through_the_backend(client):
         ),
         AIMessage(content="Worked out."),
     )
-    main.run("CLM-1011", "thread-1", model)
+    main.run("CLM-1011", "thread-1", None, model)
     [result] = [m for m in model.received[-1] if isinstance(m, ToolMessage)]
     assert json.loads(result.text)["payout"] == 164.96
     call_step, result_step = client.get("/api/claims/CLM-1011/steps").json()[:2]
@@ -219,7 +223,7 @@ def test_a_claim_is_traced_in_one_session_for_the_claim_and_thread(client, monke
     monkeypatch.setattr(main, "CallbackHandler", lambda: handler)
     config = main.tracing("CLM-1001", "thread-1")
     assert config.get("callbacks") == [handler]
-    main.run("CLM-1001", "thread-1", stub(AIMessage(content="Done.")))
+    main.run("CLM-1001", "thread-1", None, stub(AIMessage(content="Done.")))
     assert handler.roots == [
         ("CLM-1001", {"session_id": "CLM-1001:thread-1", "trace_name": "CLM-1001"})
     ]
@@ -230,7 +234,9 @@ def test_a_claim_worked_inside_another_run_keeps_its_session(client, monkeypatch
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
     monkeypatch.setattr(main, "CallbackHandler", lambda: handler)
     queue_tool = RunnableLambda(
-        lambda _: main.run("CLM-1001", "thread-1", stub(AIMessage(content="Done.")))
+        lambda _: main.run(
+            "CLM-1001", "thread-1", None, stub(AIMessage(content="Done."))
+        )
     )
     queue_tool.invoke(None)
     assert handler.roots == [

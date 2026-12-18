@@ -3,6 +3,7 @@ where it got to."""
 
 import json
 import os
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -19,21 +20,32 @@ from pydantic import SecretStr
 from agent import graph, tools
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
+DEFAULT_MODEL = "openai/gpt-6-luna"
 MODEL_TIMEOUT = 60
 
 
-def model() -> ChatOpenAI:
-    """Return the model named in MODEL_NAME, or DeepSeek V4.1 Flash by default."""
+def model_settings() -> tuple[str, str]:
+    """The model's name and its reasoning effort, low or none, for runs to record.
+    The model in MODEL_NAME runs with no reasoning effort set."""
     name = os.getenv("MODEL_NAME")
+    return (name, "none") if name else (DEFAULT_MODEL, "low")
+
+
+def model() -> ChatOpenAI:
+    """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
+    name, effort = model_settings()
     return ChatOpenAI(
-        model=name or DEFAULT_MODEL,
+        model=name,
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=None if name else "low",
+        reasoning_effort=None if effort == "none" else effort,
         timeout=MODEL_TIMEOUT,
         max_retries=0,
     )
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
 
 
 def tracing(claim_id: str, thread_id: str) -> RunnableConfig:
@@ -80,35 +92,70 @@ def instructions() -> str:
     return next(part["text"] for part in parts if part["name"] == "claim")
 
 
-def stream(claim_id: str, thread_id: str, start: Any, llm: BaseChatModel | None) -> str:
+def record_work_time(
+    claim_id: str, thread_id: str, run_id: str | None, started_at: datetime
+) -> None:
+    """Record a stretch of work on the claim, from started_at until now."""
+    with tools.backend() as client:
+        client.post(
+            f"/api/claims/{claim_id}/work-times",
+            json={
+                "run_id": run_id,
+                "thread_id": thread_id,
+                "started_at": started_at.isoformat(),
+                "finished_at": now().isoformat(),
+            },
+        ).raise_for_status()
+
+
+def stream(
+    claim_id: str,
+    thread_id: str,
+    start: Any,
+    run_id: str | None,
+    llm: BaseChatModel | None,
+) -> str:
     """Stream the claim's graph on its thread, reporting each message as a step,
-    and return the agent's last reply."""
+    and return the agent's last reply. The stretch of work is recorded with its
+    run when the stream ends, however it ends, so a wait for a sign-off is never
+    counted."""
     claim_graph = graph.build(graph.checkpointer())
-    context = graph.ClaimContext(model=llm or model(), instructions=instructions())
+    context = graph.ClaimContext(
+        model=llm or model(), instructions=instructions(), run_id=run_id
+    )
     reply = ""
     # The session is set on every span, so it holds when the queue agent works
     # the claim too. Langfuse reads the session from metadata only at the root.
     session = propagate_attributes(
         session_id=f"{claim_id}:{thread_id}", trace_name=claim_id
     )
-    with tools.backend() as client, session:
-        for update in claim_graph.stream(
-            start,
-            tracing(claim_id, thread_id),
-            context=context,
-            stream_mode="updates",
-            durability="sync",
-        ):
-            for output in update.values():
-                if not isinstance(output, dict):
-                    continue  # the interrupt while the claim waits for a sign-off
-                for message in output.get("messages", []):
-                    report(client, claim_id, thread_id, message)
-                    reply = message.text
+    started_at = now()
+    try:
+        with tools.backend() as client, session:
+            for update in claim_graph.stream(
+                start,
+                tracing(claim_id, thread_id),
+                context=context,
+                stream_mode="updates",
+                durability="sync",
+            ):
+                for output in update.values():
+                    if not isinstance(output, dict):
+                        continue  # the interrupt while the claim waits for a sign-off
+                    for message in output.get("messages", []):
+                        report(client, claim_id, thread_id, message)
+                        reply = message.text
+    finally:
+        record_work_time(claim_id, thread_id, run_id, started_at)
     return reply
 
 
-def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
+def run(
+    claim_id: str,
+    thread_id: str,
+    run_id: str | None,
+    llm: BaseChatModel | None = None,
+) -> str:
     """Run the claim graph on one claim from the start, on a new thread."""
     start = {
         "messages": [HumanMessage(f"Decide claim {claim_id}.")],
@@ -116,24 +163,29 @@ def run(claim_id: str, thread_id: str, llm: BaseChatModel | None = None) -> str:
         "thread_id": thread_id,
         "model_calls": 0,
     }
-    return stream(claim_id, thread_id, start, llm)
+    return stream(claim_id, thread_id, start, run_id, llm)
 
 
-def carry_on(claim_id: str, llm: BaseChatModel | None = None) -> str:
+def carry_on(
+    claim_id: str, run_id: str | None, llm: BaseChatModel | None = None
+) -> str:
     """Carry a claim on from its last saved step, on its own thread."""
     claim = get_claim(claim_id)
-    return resume(claim, saved_state(claim), llm)
+    return resume(claim, saved_state(claim), run_id, llm)
 
 
 def resume(
-    claim: dict[str, Any], state: StateSnapshot, llm: BaseChatModel | None
+    claim: dict[str, Any],
+    state: StateSnapshot,
+    run_id: str | None,
+    llm: BaseChatModel | None,
 ) -> str:
     """Stream the claim's graph on from its saved state. A claim waiting for its
     sign-off is resumed with the handler who signed it off."""
     start = None
     if state.interrupts:
         start = Command(resume={"handler": claim["signed_off_by"]})
-    return stream(claim["claim_id"], claim["thread_id"], start, llm)
+    return stream(claim["claim_id"], claim["thread_id"], start, run_id, llm)
 
 
 def saved_state(claim: dict[str, Any]) -> StateSnapshot:
@@ -176,18 +228,18 @@ def outcome(claim: dict[str, Any], problem: str) -> str:
     return f"{line}, not paid yet. The next run carries on with it."
 
 
-def work(claim_id: str, llm: BaseChatModel | None = None) -> str:
-    """Work one claim: carry it on if it has saved progress, or start it on a new
-    thread. Release it if it fails before it's decided."""
+def work(claim_id: str, run_id: str | None, llm: BaseChatModel | None = None) -> str:
+    """Work one claim in a run, or in none: carry it on if it has saved progress,
+    or start it on a new thread. Release it if it fails before it's decided."""
     claim = get_claim(claim_id)
     state = saved_state(claim) if claim["status"] == "in_progress" else None
     thread_id = claim["thread_id"] if state and state.next else str(uuid4())
     problem = "The claim agent finished without deciding the claim."
     try:
         if state and state.next:
-            resume(claim, state, llm)
+            resume(claim, state, run_id, llm)
         else:
-            run(claim_id, thread_id, llm)
+            run(claim_id, thread_id, run_id, llm)
     except Exception as error:  # one bad claim must never stop the run
         problem = f"{type(error).__name__}: {error}"
     claim = get_claim(claim_id)

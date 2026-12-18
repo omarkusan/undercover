@@ -82,6 +82,29 @@ steps = Table(
     Column("text", Text, nullable=False),
     Column("created_at", Text, nullable=False),
 )
+model_calls = Table(
+    "model_calls",
+    metadata,
+    Column("call_id", Integer, primary_key=True, autoincrement=True),
+    Column("claim_id", Text, nullable=False),
+    Column("run_id", Text),
+    Column("thread_id", Text, nullable=False),
+    Column("input_tokens", Integer, nullable=False),
+    Column("output_tokens", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+    Column("created_at", Text, nullable=False),
+)
+work_times = Table(
+    "work_times",
+    metadata,
+    Column("work_time_id", Integer, primary_key=True, autoincrement=True),
+    Column("claim_id", Text, nullable=False),
+    Column("run_id", Text),
+    Column("thread_id", Text, nullable=False),
+    Column("started_at", Text, nullable=False),
+    Column("finished_at", Text, nullable=False),
+    Column("seconds", Float, nullable=False),
+)
 runs = Table(
     "runs",
     metadata,

@@ -45,10 +45,12 @@ class ClaimState(TypedDict):
 
 @dataclass
 class ClaimContext:
-    """What each run of the graph is given: the model and the claim instructions."""
+    """What each run of the graph is given: the model, the claim instructions, and
+    the dispatch or evaluation it works in, or none."""
 
     model: BaseChatModel
     instructions: str
+    run_id: str | None
 
 
 def start(state: ClaimState) -> dict[str, Any]:
@@ -62,11 +64,30 @@ def start(state: ClaimState) -> dict[str, Any]:
 
 
 def agent(state: ClaimState, runtime: Runtime[ClaimContext]) -> dict[str, Any]:
-    """Call the model with the claim instructions and the conversation so far."""
+    """Call the model with the claim instructions and the conversation so far, and
+    record the call's tokens and cost with the run."""
     model = runtime.context.model.bind_tools(tools.TOOLS)
     system = SystemMessage(runtime.context.instructions)
     reply = model.invoke([system, *state["messages"]])
+    record_call(state, runtime.context.run_id, reply)
     return {"messages": [reply], "model_calls": state["model_calls"] + 1}
+
+
+def record_call(state: ClaimState, run_id: str | None, reply: AIMessage) -> None:
+    """Record a reply's tokens and OpenRouter's usage.cost, as zero if it has none."""
+    usage = reply.usage_metadata or {"input_tokens": 0, "output_tokens": 0}
+    cost = reply.response_metadata.get("token_usage", {}).get("cost") or 0
+    with tools.backend() as client:
+        client.post(
+            f"/api/claims/{state['claim_id']}/model-calls",
+            json={
+                "run_id": run_id,
+                "thread_id": state["thread_id"],
+                "input_tokens": usage["input_tokens"],
+                "output_tokens": usage["output_tokens"],
+                "cost": cost,
+            },
+        ).raise_for_status()
 
 
 def check(state: ClaimState) -> dict[str, Any]:

@@ -25,7 +25,7 @@ def stopped_partway(client):
         KeyboardInterrupt(),
     )
     with pytest.raises(KeyboardInterrupt):
-        main.work("CLM-1001", model)
+        main.work("CLM-1001", None, model)
 
 
 def test_a_claim_stopped_partway_carries_on_from_its_last_step(client):
@@ -36,7 +36,7 @@ def test_a_claim_stopped_partway_carries_on_from_its_last_step(client):
     before = step_texts(client)
 
     model = stub(decision("decline", 0), AIMessage(content="Declined."))
-    assert main.work("CLM-1001", model) == "CLM-1001: decline, payout $0.00."
+    assert main.work("CLM-1001", None, model) == "CLM-1001: decline, payout $0.00."
     first_call = model.received[0]
     assert [m.name for m in first_call if isinstance(m, ToolMessage)] == [
         "get_claim",
@@ -66,13 +66,13 @@ def test_a_claim_stopped_between_its_decision_and_payment_is_paid_once(
     monkeypatch.setattr(tools, "backend", lambda: StopsAtPayment(app))
     model = stub(decision("approve", 420.0), AIMessage(content="Approved."))
     with pytest.raises(KeyboardInterrupt):
-        main.work("CLM-1001", model)
+        main.work("CLM-1001", None, model)
     approved = claim(client)
     assert approved["status"] == "in_progress"
     assert approved["paid_amount"] is None
 
     untouched = stub()
-    assert main.work("CLM-1001", untouched) == (
+    assert main.work("CLM-1001", None, untouched) == (
         "CLM-1001: approve, payout $420.00, paid."
     )
     assert untouched.received == []
@@ -80,7 +80,7 @@ def test_a_claim_stopped_between_its_decision_and_payment_is_paid_once(
     assert paid["status"] == "decided"
     assert paid["paid_amount"] == 420.0
     assert paid["attempts"] == 1
-    assert main.work("CLM-1001", stub()).endswith("paid.")
+    assert main.work("CLM-1001", None, stub()).endswith("paid.")
     assert claim(client)["paid_at"] == paid["paid_at"]
 
 
@@ -89,12 +89,14 @@ def test_a_claim_that_fails_with_an_error_starts_afresh(client):
         call("get_claim", claim_id="CLM-1001"),
         *[TimeoutError("The model took too long.")] * 4,
     )
-    assert main.work("CLM-1001", failing).endswith("Back in the queue for another try.")
+    assert main.work("CLM-1001", None, failing).endswith(
+        "Back in the queue for another try."
+    )
     first = claim(client)
     assert first["status"] == "waiting"
 
     model = stub(decision("decline", 0), AIMessage(content="Declined."))
-    main.work("CLM-1001", model)
+    main.work("CLM-1001", None, model)
     second = claim(client)
     assert second["status"] == "decided"
     assert second["attempts"] == 2
