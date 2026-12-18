@@ -12,6 +12,7 @@ def test_supabase_uses_psycopg_our_schema_and_at_most_4_connections(monkeypatch)
     assert isinstance(engine.pool, QueuePool)
     assert engine.pool.size() == 4
     assert engine.pool._max_overflow == 0
+    assert engine.pool.timeout() == 120
     _, options = engine.dialect.create_connect_args(engine.url)
     assert options["options"] == "-c search_path=undercover"
     assert options["host"] == "pooler.example.com"

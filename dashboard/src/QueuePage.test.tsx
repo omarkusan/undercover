@@ -11,12 +11,10 @@ afterEach(() => {
 it("lists each claim with where it stands", async () => {
   stubApi({
     "/api/claims": [waitingClaim, signOffClaim],
-    "/api/runs/latest": null,
   });
   render(<QueuePage />);
   const link = await screen.findByRole("link", { name: "CLM-1001" });
   expect(link.getAttribute("href")).toBe("#/claims/CLM-1001");
-  expect(await screen.findByText("No run yet.")).toBeDefined();
   const rows = screen.getAllByRole("row");
   expect(rows).toHaveLength(3);
   const second = within(rows[2]);
@@ -31,7 +29,6 @@ it("lists each claim with where it stands", async () => {
 it("counts the claims in each state", async () => {
   stubApi({
     "/api/claims": [waitingClaim, signOffClaim, waitingClaim],
-    "/api/runs/latest": null,
   });
   render(<QueuePage />);
   const tiles = await screen.findByRole("list", { name: "Claims by state" });

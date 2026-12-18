@@ -33,6 +33,7 @@ DATA = Path(__file__).resolve().parent.parent / "data"
 DEFAULT_PATH = Path(__file__).resolve().parent / "undercover.db"
 SCHEMA = "undercover"
 MAX_CONNECTIONS = 4
+POOL_WAIT = 120
 
 metadata = MetaData()
 
@@ -110,12 +111,20 @@ runs = Table(
     metadata,
     Column("number", Integer, primary_key=True, autoincrement=True),
     Column("run_id", Text, nullable=False, unique=True),
-    Column("started_at", Text, nullable=False),
-    Column("max_claims", Integer, nullable=False),
+    Column("kind", Text, nullable=False),
     Column("status", Text, nullable=False),
-    Column("todos", JSON, nullable=False),
-    Column("summary", Text),
+    Column("max_concurrency", Integer, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("reasoning_effort", Text, nullable=False),
+    Column("started_at", Text, nullable=False),
     Column("finished_at", Text),
+)
+run_claims = Table(
+    "run_claims",
+    metadata,
+    Column("run_id", Text, primary_key=True),
+    Column("position", Integer, primary_key=True),
+    Column("claim_id", Text, nullable=False),
 )
 
 customer_name = customers.c.record["name"].as_string().label("customer_name")
@@ -136,13 +145,15 @@ def path() -> Path:
 
 @cache
 def postgres(url: str) -> Engine:
-    """An engine for Supabase: psycopg, our schema, and at most 4 connections."""
+    """An engine for Supabase: psycopg, our schema, and at most 4 connections,
+    waiting up to 2 minutes for a free one rather than fail."""
     return create_engine(
         make_url(url)
         .set(drivername="postgresql+psycopg")
         .update_query_dict({"options": f"-c search_path={SCHEMA}"}),
         pool_size=MAX_CONNECTIONS,
         max_overflow=0,
+        pool_timeout=POOL_WAIT,
         pool_pre_ping=True,
     )
 

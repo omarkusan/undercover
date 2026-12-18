@@ -1,7 +1,6 @@
 import { api } from "./api";
 import { STATES, day, decisionLabels, money, words } from "./format";
 import { StatusChip } from "./StatusChip";
-import { TodoPanel } from "./TodoPanel";
 import { useData } from "./useData";
 
 export function QueuePage() {
@@ -29,7 +28,6 @@ export function QueuePage() {
               </li>
             ))}
           </ul>
-          <TodoPanel />
           <section className="panel table-scroll" aria-label="Claims">
             <table>
               <thead>

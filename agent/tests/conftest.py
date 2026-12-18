@@ -1,9 +1,12 @@
+from concurrent.futures import wait
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy import update
 
-from agent import graph, service, tools
+from agent import dispatcher, graph, service, tools
 from backend import db
 from backend import main as backend
 from backend.main import app
@@ -27,6 +30,32 @@ def no_secrets(monkeypatch):
 def no_waiting(monkeypatch):
     """Retry at once, so tests of failures run fast."""
     monkeypatch.setattr(graph, "RETRY_DELAY", 0)
+    monkeypatch.setattr(dispatcher, "RETRY_DELAY", 0)
+
+
+@pytest.fixture(autouse=True)
+def no_backend(monkeypatch):
+    """No backend unless a test asks for one, so nothing reaches the one
+    `npm run dev` starts."""
+
+    def unreachable(request):
+        raise httpx.ConnectError("No backend in this test", request=request)
+
+    monkeypatch.setattr(
+        tools,
+        "backend",
+        lambda: httpx.Client(
+            base_url="http://backend", transport=httpx.MockTransport(unreachable)
+        ),
+    )
+
+
+@pytest.fixture(autouse=True)
+def no_run_going():
+    """Each test starts with no dispatch or evaluation running in the service."""
+    yield
+    wait([run.done for run in service.running])
+    service.running.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -72,3 +101,19 @@ def client(tmp_path, monkeypatch):
     db.setup()
     monkeypatch.setattr(tools, "backend", lambda: TestClient(app))
     return TestClient(app)
+
+
+@pytest.fixture
+def queue(client):
+    """Leave only the claims given in the queue, as if the rest were decided, so
+    a dispatch works just those."""
+
+    def only(*claim_ids):
+        with db.engine().begin() as connection:
+            connection.execute(
+                update(db.claims)
+                .where(db.claims.c.claim_id.not_in(claim_ids))
+                .values(status="decided")
+            )
+
+    return only

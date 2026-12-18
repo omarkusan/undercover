@@ -1,10 +1,9 @@
-"""Run the UnderCover Agent.
+"""Work one claim with the UnderCover Agent.
 
-npm run agent                   works every waiting claim in one run
-npm run agent -- --cap 5        works at most five claims, leaving the rest waiting
-npm run agent -- CLM-1001       works one named claim
+npm run agent -- CLM-1001       works one named claim, or carries it on
 
-npm passes .env, as `uv run --env-file .env -m agent`.
+npm passes .env, as `uv run --env-file .env -m agent`. Dispatches start from the
+queue page on the dashboard.
 """
 
 import argparse
@@ -13,43 +12,27 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, wait
 
 from agent import main as agent
-from agent import queue_agent
 
-STOPPED = "Stopped. The next run carries on from where this one got to."
-
-
-def waiting_count() -> int:
-    """How many claims are waiting."""
-    return len(queue_agent.waiting())
+STOPPED = "Stopped. The claim carries on from where it got to when it's next worked."
 
 
 def main(args: list[str]) -> None:
-    """Work the named claims, or run the queue, capped if asked."""
+    """Work the named claims, one after another."""
     parser = argparse.ArgumentParser(prog="npm run agent --")
     parser.add_argument("claim_ids", nargs="*", help="claims to work, by id")
-    parser.add_argument(
-        "--cap",
-        "--max",
-        dest="max_claims",
-        type=int,
-        metavar="N",
-        help="work at most N claims, leaving the rest waiting",
-    )
     options = parser.parse_args(args)
+    if not options.claim_ids:
+        parser.error(
+            "name a claim to work, such as npm run agent -- CLM-1001."
+            " Dispatches start from the queue page on the dashboard."
+        )
     for claim_id in options.claim_ids:
         print(agent.work(claim_id, None), flush=True)
-    if options.claim_ids:
-        return
-    max_claims = waiting_count() if options.max_claims is None else options.max_claims
-    if max_claims < 1:
-        print("No claims to work.")
-        return
-    print(queue_agent.run_queue(max_claims), flush=True)
 
 
 def start(args: list[str]) -> None:
     """Run the command line on a thread of its own, so that Ctrl-C stops it at once,
-    as a crash would. The next run carries on from the last step the agent saved."""
+    as a crash would. The claim carries on from the last step the agent saved."""
     run = ThreadPoolExecutor(max_workers=1).submit(main, args)
     try:
         while not wait([run], timeout=0.5).done:

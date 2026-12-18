@@ -3,11 +3,13 @@ where it got to."""
 
 import json
 import os
+import threading
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
 import httpx
+from langchain_core.exceptions import ModelRateLimitError, ModelTimeoutError
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -22,6 +24,10 @@ from agent import graph, tools
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "openai/gpt-6-luna"
 MODEL_TIMEOUT = 60
+
+# The claims this process is working, so no claim is worked twice at once.
+working: set[str] = set()
+working_lock = threading.Lock()
 
 
 def model_settings() -> tuple[str, str]:
@@ -48,12 +54,19 @@ def now() -> datetime:
     return datetime.now(UTC)
 
 
-def tracing(claim_id: str, thread_id: str) -> RunnableConfig:
-    """The config for one claim on one thread, traced in Langfuse if it has keys."""
+def tags(run_id: str | None) -> list[str]:
+    """The claim's tags in Langfuse: the id of its dispatch or evaluation."""
+    return [run_id] if run_id else []
+
+
+def tracing(claim_id: str, thread_id: str, run_id: str | None) -> RunnableConfig:
+    """The config for one claim on one thread, traced in Langfuse if it has keys,
+    and tagged with its run."""
     config: RunnableConfig = {"configurable": {"thread_id": thread_id}}
     if os.getenv("LANGFUSE_PUBLIC_KEY"):
         config["callbacks"] = [CallbackHandler()]
         config["run_name"] = claim_id
+        config["metadata"] = {"langfuse_tags": tags(run_id)}
     return config
 
 
@@ -124,17 +137,19 @@ def stream(
         model=llm or model(), instructions=instructions(), run_id=run_id
     )
     reply = ""
-    # The session is set on every span, so it holds when the queue agent works
-    # the claim too. Langfuse reads the session from metadata only at the root.
+    # The session and tags are set on every span, so they hold inside the
+    # dispatcher too. Langfuse reads them from metadata only at the root.
     session = propagate_attributes(
-        session_id=f"{claim_id}:{thread_id}", trace_name=claim_id
+        session_id=f"{claim_id}:{thread_id}",
+        trace_name=claim_id,
+        tags=tags(run_id),
     )
     started_at = now()
     try:
         with tools.backend() as client, session:
             for update in claim_graph.stream(
                 start,
-                tracing(claim_id, thread_id),
+                tracing(claim_id, thread_id, run_id),
                 context=context,
                 stream_mode="updates",
                 durability="sync",
@@ -225,12 +240,26 @@ def outcome(claim: dict[str, Any], problem: str) -> str:
         return f"{line}, paid."
     if claim["status"] == "waiting_for_sign_off":
         return f"{line}, waiting for a handler's sign-off."
-    return f"{line}, not paid yet. The next run carries on with it."
+    return f"{line}, not paid yet. The next dispatch carries it on."
 
 
 def work(claim_id: str, run_id: str | None, llm: BaseChatModel | None = None) -> str:
-    """Work one claim in a run, or in none: carry it on if it has saved progress,
-    or start it on a new thread. Release it if it fails before it's decided."""
+    """Work one claim in a run, or in none, unless this process is already working
+    it. Return one line on how it ended."""
+    with working_lock:
+        if claim_id in working:
+            return f"{claim_id} is already being worked, so it's left to that."
+        working.add(claim_id)
+    try:
+        return work_claim(claim_id, run_id, llm)
+    finally:
+        working.discard(claim_id)
+
+
+def work_claim(claim_id: str, run_id: str | None, llm: BaseChatModel | None) -> str:
+    """Carry a claim on if it has saved progress, or start it on a new thread.
+    Release it if it fails before it's decided, unless the model was rate limited
+    or timed out: then the error goes to the dispatcher, which carries it on."""
     claim = get_claim(claim_id)
     state = saved_state(claim) if claim["status"] == "in_progress" else None
     thread_id = claim["thread_id"] if state and state.next else str(uuid4())
@@ -240,6 +269,8 @@ def work(claim_id: str, run_id: str | None, llm: BaseChatModel | None = None) ->
             resume(claim, state, run_id, llm)
         else:
             run(claim_id, thread_id, run_id, llm)
+    except (ModelRateLimitError, ModelTimeoutError):
+        raise
     except Exception as error:  # one bad claim must never stop the run
         problem = f"{type(error).__name__}: {error}"
     claim = get_claim(claim_id)

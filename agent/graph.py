@@ -26,6 +26,7 @@ RETRY_DELAY = 2.0
 MAX_MODEL_CALLS = 30
 SCHEMA = "undercover"
 MAX_CONNECTIONS = 4
+POOL_WAIT = 120
 
 Pool = ConnectionPool[Connection[DictRow]]
 
@@ -165,10 +166,12 @@ def build(checkpointer: BaseCheckpointSaver[Any]) -> CompiledStateGraph[Any, Any
 
 @cache
 def pool(url: str) -> Pool:
-    """At most 4 connections to Supabase, with the lab's settings, in our schema.
+    """At most 4 connections to Supabase, with the lab's settings, in our schema,
+    shared by every claim agent in the process.
 
     Each connection is checked before it's handed out, so one Supabase has
-    closed is replaced rather than failing a claim.
+    closed is replaced rather than failing a claim. A claim agent waits up to 2
+    minutes for a free connection rather than fail.
     """
     return Pool(
         url,
@@ -176,6 +179,7 @@ def pool(url: str) -> Pool:
         max_size=MAX_CONNECTIONS,
         open=True,
         check=Pool.check_connection,
+        timeout=POOL_WAIT,
         kwargs={
             "autocommit": True,
             "prepare_threshold": 0,
@@ -186,8 +190,14 @@ def pool(url: str) -> Pool:
 
 
 @cache
+def set_up(url: str) -> None:
+    """Set up the checkpointer's tables, once per process."""
+    PostgresSaver(pool(url)).setup()
+
+
 def checkpointer() -> BaseCheckpointSaver[Any]:
-    """LangGraph's Postgres checkpointer, with its tables set up once per process."""
-    saver = PostgresSaver(pool(os.environ["DATABASE_URL"]))
-    saver.setup()
-    return saver
+    """LangGraph's Postgres checkpointer, a new one for each claim run on the
+    process's shared pool, since each holds a lock around its reads and writes."""
+    url = os.environ["DATABASE_URL"]
+    set_up(url)
+    return PostgresSaver(pool(url))

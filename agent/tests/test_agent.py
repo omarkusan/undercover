@@ -1,14 +1,13 @@
 import importlib
 import json
-from contextlib import contextmanager
 from types import SimpleNamespace
 
-from langchain_core.callbacks import BaseCallbackHandler
+import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig, RunnableLambda
 
 from agent import graph, main, tools
-from agent.tests.stubs import call, decision, reads, stub
+from agent.tests.stubs import call, decision, reads, stub, traced
 
 cli = importlib.import_module("agent.__main__")
 
@@ -133,10 +132,26 @@ def test_a_model_reply_with_text_and_tool_calls_is_two_steps():
     ]
 
 
-def test_the_command_line_works_the_claims_given(monkeypatch, capsys):
-    monkeypatch.setattr(main, "work", lambda claim_id, run_id: f"{claim_id}: decline.")
+def test_the_command_line_works_the_claims_given_in_no_run(monkeypatch, capsys):
+    monkeypatch.setattr(
+        main, "work", lambda claim_id, run_id: f"{claim_id}: decline, run {run_id}."
+    )
     cli.main(["CLM-1005", "CLM-1001"])
-    assert capsys.readouterr().out == "CLM-1005: decline.\nCLM-1001: decline.\n"
+    assert capsys.readouterr().out == (
+        "CLM-1005: decline, run None.\nCLM-1001: decline, run None.\n"
+    )
+
+
+def test_the_command_line_asks_for_a_claim(monkeypatch, capsys):
+    worked = []
+    monkeypatch.setattr(main, "work", lambda claim_id, run_id: worked.append(claim_id))
+    with pytest.raises(SystemExit) as exit_:
+        cli.main([])
+    assert exit_.value.code == 2
+    assert "name a claim to work, such as npm run agent -- CLM-1001." in (
+        capsys.readouterr().err
+    )
+    assert worked == []
 
 
 def test_the_model_is_gpt_6_luna_with_low_effort_unless_model_name_is_set(
@@ -184,64 +199,43 @@ def test_the_payout_tool_works_out_the_payout_through_the_backend(client):
     assert '"payout":164.96' in result_step["text"]
 
 
-class StandIn(BaseCallbackHandler):
-    """A stand-in for Langfuse's handler, which keeps the name of each run it
-    sees first and the session that's set while it starts."""
-
-    def __init__(self, sessions):
-        self.sessions = sessions
-        self.roots = []
-
-    def on_chain_start(self, serialized, inputs, *, run_id, **kwargs):
-        if not self.roots:
-            self.roots.append((kwargs.get("name"), dict(self.sessions)))
-
-
-def record_sessions(monkeypatch):
-    """Record the session Langfuse is told to put on every span."""
-    sessions = {}
-
-    @contextmanager
-    def propagate_attributes(session_id, trace_name):
-        sessions.update(session_id=session_id, trace_name=trace_name)
-        yield
-        sessions.clear()
-
-    monkeypatch.setattr(main, "propagate_attributes", propagate_attributes)
-    return sessions
-
-
 def test_a_claim_is_not_traced_without_langfuse_keys(client):
-    assert main.tracing("CLM-1001", "thread-1") == {
+    assert main.tracing("CLM-1001", "thread-1", "dispatch-1") == {
         "configurable": {"thread_id": "thread-1"}
     }
 
 
 def test_a_claim_is_traced_in_one_session_for_the_claim_and_thread(client, monkeypatch):
-    handler = StandIn(record_sessions(monkeypatch))
-    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
-    monkeypatch.setattr(main, "CallbackHandler", lambda: handler)
-    config = main.tracing("CLM-1001", "thread-1")
-    assert config.get("callbacks") == [handler]
+    handlers = traced(monkeypatch)
     main.run("CLM-1001", "thread-1", None, stub(AIMessage(content="Done.")))
-    assert handler.roots == [
-        ("CLM-1001", {"session_id": "CLM-1001:thread-1", "trace_name": "CLM-1001"})
-    ]
+    [(name, metadata, session)] = handlers[0].roots
+    assert name == "CLM-1001"
+    assert metadata["langfuse_tags"] == []
+    assert session == {
+        "session_id": "CLM-1001:thread-1",
+        "trace_name": "CLM-1001",
+        "tags": [],
+    }
 
 
-def test_a_claim_worked_inside_another_run_keeps_its_session(client, monkeypatch):
-    handler = StandIn(record_sessions(monkeypatch))
-    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
-    monkeypatch.setattr(main, "CallbackHandler", lambda: handler)
-    queue_tool = RunnableLambda(
+def test_a_claim_worked_inside_another_run_keeps_its_session_and_tag(
+    client, monkeypatch
+):
+    handlers = traced(monkeypatch)
+    outer = RunnableLambda(
         lambda _: main.run(
-            "CLM-1001", "thread-1", None, stub(AIMessage(content="Done."))
+            "CLM-1001", "thread-1", "dispatch-1", stub(AIMessage(content="Done."))
         )
     )
-    queue_tool.invoke(None)
-    assert handler.roots == [
-        ("CLM-1001", {"session_id": "CLM-1001:thread-1", "trace_name": "CLM-1001"})
-    ]
+    outer.invoke(None)
+    [(name, metadata, session)] = handlers[0].roots
+    assert name == "CLM-1001"
+    assert metadata["langfuse_tags"] == ["dispatch-1"]
+    assert session == {
+        "session_id": "CLM-1001:thread-1",
+        "trace_name": "CLM-1001",
+        "tags": ["dispatch-1"],
+    }
 
 
 def test_traces_are_sent_only_with_langfuse_keys(monkeypatch):
@@ -254,3 +248,41 @@ def test_traces_are_sent_only_with_langfuse_keys(monkeypatch):
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-test")
     main.flush_traces()
     assert flushed == [1]
+
+
+def test_ctrl_c_stops_the_run_at_once(monkeypatch, capsys):
+    def stopped(futures, timeout):
+        raise KeyboardInterrupt
+
+    def exit_now(code):
+        raise SystemExit(code)
+
+    flushed = []
+    monkeypatch.setattr(cli, "main", lambda args: None)
+    monkeypatch.setattr(cli, "wait", stopped)
+    monkeypatch.setattr(cli.os, "_exit", exit_now)
+    monkeypatch.setattr(main, "flush_traces", lambda: flushed.append(1))
+    with pytest.raises(SystemExit) as stop:
+        cli.start(["CLM-1001"])
+    assert stop.value.code == 130
+    assert flushed == [1]
+    assert capsys.readouterr().out == (
+        "Stopped. The claim carries on from where it got to when it's next worked.\n"
+    )
+
+
+def test_the_command_line_sends_its_traces_when_it_ends(monkeypatch):
+    flushed = []
+    monkeypatch.setattr(cli, "main", lambda args: None)
+    monkeypatch.setattr(main, "flush_traces", lambda: flushed.append(1))
+    cli.start([])
+    assert flushed == [1]
+
+
+def test_an_error_in_the_run_reaches_the_command_line(monkeypatch):
+    def fails(args):
+        raise TimeoutError("The model took too long.")
+
+    monkeypatch.setattr(cli, "main", fails)
+    with pytest.raises(TimeoutError):
+        cli.start([])

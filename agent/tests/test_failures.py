@@ -98,7 +98,7 @@ def test_a_claim_that_fails_after_its_decision_is_carried_on_not_released(client
     model = stub(*reads(), decision("approve", 420.0), *timeouts(4))
     assert main.work("CLM-1001", None, model) == (
         "CLM-1001: approve, payout $420.00, not paid yet."
-        " The next run carries on with it."
+        " The next dispatch carries it on."
     )
     approved = claim(client)
     assert approved["status"] == "in_progress"
@@ -129,7 +129,7 @@ def test_the_line_for_each_way_a_claim_can_end():
     unpaid = approved | {"status": "in_progress", "payout": 420.0}
     assert main.outcome(unpaid, "") == (
         "CLM-1002: approve, payout $420.00, not paid yet."
-        " The next run carries on with it."
+        " The next dispatch carries it on."
     )
     referred = base | {"status": "decided", "decision": "refer", "payout": 0.0}
     assert main.outcome(referred, "") == "CLM-1002: refer, payout $0.00."

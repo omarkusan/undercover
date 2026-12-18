@@ -217,28 +217,7 @@ main {
   font-size: 0.9rem;
 }
 
-.todos {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.todos li {
-  display: grid;
-  grid-template-columns: 9.5rem minmax(0, 1fr);
-  align-items: baseline;
-  gap: 12px;
-  overflow-wrap: anywhere;
-}
-
-.todos .status {
-  justify-self: start;
-}
-
-.panel .summary,
-.panel .todos + .alert {
+.panel .summary {
   margin-top: 14px;
 }
 
@@ -521,11 +500,6 @@ pre.instructions {
 @media (max-width: 800px) {
   .tiles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .todos li {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
   }
 
   .masthead {

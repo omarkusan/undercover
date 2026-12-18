@@ -3,10 +3,12 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy import select
 
-from agent import graph, main, queue_agent, tools
-from agent.tests.stubs import call, decision, stub
+from agent import dispatcher, graph, main, tools
+from agent.tests.stubs import call, decides, decision, per_claim, stub
 from backend import db
 from backend.main import app
+
+CHECKPOINTER = graph.checkpointer  # the real one, before the tests' stand-in
 
 
 def claim(client, claim_id="CLM-1001"):
@@ -104,61 +106,49 @@ def test_a_claim_that_fails_with_an_error_starts_afresh(client):
     assert not [m for m in model.received[0] if isinstance(m, ToolMessage)]
 
 
-def test_a_run_closes_a_stopped_run_and_carries_on_its_claims_first(
-    client, monkeypatch, capsys
+def test_a_claim_stopped_partway_in_one_dispatch_is_carried_on_by_the_next(
+    client, queue, monkeypatch
 ):
-    client.post("/api/runs", json={"run_id": "stopped-run", "max_claims": 5})
-    stopped_partway(client)
-    client.post("/api/claims/CLM-1005/start", json={"thread_id": "lost-thread"})
-    capsys.readouterr()
-
-    models = [
-        stub(decision("decline", 0), AIMessage(content="Declined.")),
-        stub(decision("decline", 0, "CLM-1008"), AIMessage(content="Declined.")),
-    ]
-    monkeypatch.setattr(main, "model", lambda: models.pop(0))
-    queue = stub(
-        call("work_claim", claim_id="CLM-1008"),
-        AIMessage(content="Carried on with CLM-1001 and worked CLM-1008."),
+    queue("CLM-1001", "CLM-1008")
+    client.post(
+        "/api/dispatches",
+        json={
+            "run_id": "dispatch-1",
+            "max_concurrency": 3,
+            "model": "openai/gpt-6-luna",
+            "reasoning_effort": "low",
+            "claim_ids": ["CLM-1001", "CLM-1008"],
+        },
     )
-    queue_agent.run_queue(1, queue)
+    model = stub(
+        call("get_claim", claim_id="CLM-1001"),
+        call("get_policy", policy_id="POL-2001"),
+        KeyboardInterrupt(),
+    )
+    with pytest.raises(KeyboardInterrupt):
+        main.work("CLM-1001", "dispatch-1", model)
+    stopped = claim(client)
+    client.post("/api/runs/stop-running")
 
-    assert claim(client)["status"] == "decided"
-    assert claim(client)["attempts"] == 1
+    model = per_claim(CLM_1001=decides("CLM-1001"), CLM_1008=decides("CLM-1008"))
+    monkeypatch.setattr(main, "model", lambda: model)
+    dispatcher.dispatch("dispatch-2", 3)
+
+    carried_on = claim(client)
+    assert carried_on["status"] == "decided"
+    assert carried_on["thread_id"] == stopped["thread_id"]
+    assert carried_on["attempts"] == 1
     assert claim(client, "CLM-1008")["status"] == "decided"
-    assert claim(client, "CLM-1005")["status"] == "waiting"
-    assert step_texts(client, "CLM-1005") == [
-        "The run working this claim stopped before the claim was decided."
-        " Back in the queue for another try."
-    ]
-    task = queue.received[0][1].text
-    assert task == (
-        "Work the waiting claims. This run is capped at 1 claims.\n\n"
-        "Before you started, this run carried on with claims that an earlier run"
-        " left unfinished. Mention them in your summary:\n"
-        "CLM-1001: decline, payout $0.00."
-    )
-    assert capsys.readouterr().out.splitlines() == [
-        "CLM-1001: decline, payout $0.00.",
-        "CLM-1008: decline, payout $0.00.",
-    ]
+    assert sum(text.startswith("get_claim {") for text in step_texts(client)) == 1
+    runs = client.get("/api/dispatches/latest").json()
+    assert (runs["run_id"], runs["status"]) == ("dispatch-2", "finished")
     with db.engine().connect() as connection:
-        runs = connection.execute(select(db.runs.c.run_id, db.runs.c.status)).all()
-    assert [status for _, status in runs] == ["stopped", "finished"]
-    assert runs[0].run_id == "stopped-run"
-
-
-def test_a_run_left_running_is_closed_as_stopped(client):
-    client.post("/api/runs", json={"run_id": "stopped-run", "max_claims": 5})
-    queue_agent.close_stopped_run()
-    stopped = client.get("/api/runs/latest").json()
-    assert stopped["run_id"] == "stopped-run"
-    assert stopped["status"] == "stopped"
-    assert stopped["summary"] == (
-        "This run stopped before it finished. The next run carried on with its claims."
-    )
-    queue_agent.close_stopped_run()
-    assert client.get("/api/runs/latest").json() == stopped
+        calls = connection.execute(
+            select(db.model_calls.c.run_id).where(
+                db.model_calls.c.claim_id == "CLM-1001"
+            )
+        ).scalars()
+        assert list(calls) == ["dispatch-1", "dispatch-1", "dispatch-2", "dispatch-2"]
 
 
 def test_the_pool_checks_each_connection_before_handing_it_out(monkeypatch):
@@ -175,9 +165,32 @@ def test_the_pool_checks_each_connection_before_handing_it_out(monkeypatch):
     graph.pool.__wrapped__("postgresql://example")
     assert made["check"] is still_working
     assert made["max_size"] == 4
+    assert made["timeout"] == 120
     assert made["kwargs"] == {
         "autocommit": True,
         "prepare_threshold": 0,
         "row_factory": graph.dict_row,
         "options": "-c search_path=undercover",
     }
+
+
+def test_each_claim_run_gets_a_saver_of_its_own_on_the_shared_pool(monkeypatch):
+    shared_pool = object()
+    savers = []
+
+    class StandIn:
+        def __init__(self, pool):
+            assert pool is shared_pool
+            savers.append(self)
+
+        def setup(self):
+            savers.append("set up")
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://example")
+    monkeypatch.setattr(graph, "pool", lambda url: shared_pool)
+    monkeypatch.setattr(graph, "PostgresSaver", StandIn)
+    graph.set_up.cache_clear()
+    first, second = CHECKPOINTER(), CHECKPOINTER()
+    graph.set_up.cache_clear()
+    assert first is not second
+    assert savers.count("set up") == 1

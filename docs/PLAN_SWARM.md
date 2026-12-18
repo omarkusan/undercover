@@ -6,7 +6,7 @@
 
 I've read the lab, and the dispatcher follows its shape. It's a `StateGraph` with no model, a `list_claims` node, a `fan_out` edge that returns one `Send` per claim, a `work_claim` node with a `RetryPolicy`, an `operator.add` reducer that collects what comes back, and `max_concurrency` in the config to cap the swarm. The scores are the lab's `is_right`, `mistake_cost` and `run_scores`, with the same $1,500 and $50 figures. Where the brief asks for something different, I follow the brief. The table under "Where the lab and the brief differ" lists each case.
 
-**One dependency change: LangGraph from 1.2.12 to 1.3.4.** The brief asks for a worker with an `error_handler`. I tried this in a scratch graph. In 1.2.12 the handler runs and the dispatch reaches its last node, but then `invoke` raises the error the handler already dealt with. That's a bug: the executor ignores LangGraph's own list of handled errors. 1.3.4 fixes it. On 1.3.4 the same scratch graph retried the rate-limited claim 3 times, sent another error straight to the handler, ran `finish` once, never ran more than 3 claims at once, and raised nothing. LangGraph comes in through LangChain today, so I add `langgraph>=1.3.4` to `pyproject.toml`. Nothing else is added.
+**One dependency change: LangGraph from 1.2.12 to 1.3.4.** The brief asks for a worker with an `error_handler`. I tried this in a scratch graph. In 1.2.12 the handler runs and the dispatch reaches its last node, but then `invoke` raises the error the handler already dealt with. That's a bug: the executor ignores LangGraph's own list of handled errors. 1.3.4 fixes it. On 1.3.4 the same scratch graph retried the rate-limited claim 3 times, sent another error straight to the handler, ran `finish` once, never ran more than 3 claims at once, and raised nothing. LangGraph comes in through LangChain today, so I add `langgraph>=1.3.4` to `pyproject.toml`. Nothing else is added. (When building: LangChain 1.4.2 requires LangGraph below 1.3, so the upgrade also brings LangChain 1.7.0 and langchain-core 1.9.5, with LangSmith and certifi. That's the smallest change uv could resolve, and every check passes on it.)
 
 ## How it fits together
 
@@ -207,29 +207,29 @@ The brief was written against a build that differs from ours in a few names. I f
 
 **Success criteria**
 
-- [ ] `uv run pytest backend` passes, with tests that:
-  - [ ] `create_dispatch` records the run and its claims in order, and a repeated run id returns 409
-  - [ ] `finish_run` ends a running run and refuses one that has ended. `stop_running_runs` stops every running run and leaves the rest.
-  - [ ] `get_latest_dispatch` is null before the first, and returns each claim with its state, cost and time in this dispatch only
-  - [ ] the summary is built from the records: approved, declined and referred counts, each payout waiting for sign-off, and each claim left for a handler or still in progress
-  - [ ] `get_instructions` returns only "Working a claim"
-- [ ] `uv run pytest agent` passes on stub models:
-  - [ ] Never more than N claims are worked at once. Ten claims at N=3, with `main.work` replaced by a stand-in that counts the claims running at once, never pass 3, and all ten finish.
-  - [ ] A dispatch works every claim in progress and every waiting claim, oldest submitted first. It leaves out decided claims, claims left for a handler, and a claim this process is already working.
-  - [ ] A claim that hits a rate limit carries on as the same attempt with one decision. Its model raises `ModelRateLimitError` through the `agent` node's retries, then decides. The claim keeps 1 attempt and its thread, and the steps before the error aren't recorded twice.
-  - [ ] A claim that keeps hitting the rate limit stays in progress when the retries run out, with 1 attempt and its saved progress. The dispatch doesn't stop: the other claims are decided and the run is finished.
-  - [ ] A claim that fails goes back and is tried once more in the same dispatch: it fails, then is decided, with 2 attempts. One that fails both times is left for a handler, and the dispatch goes on.
-  - [ ] A second start is refused. While a dispatch runs on a stub that waits, a second `POST /dispatches` returns 409, and the first finishes.
-  - [ ] When the service starts, a dispatch left running is marked stopped.
-  - [ ] A claim stopped partway in one dispatch is carried on by the next, on the same thread and as the same attempt.
-  - [ ] Cost and time are recorded with the dispatch's run.
-  - [ ] A claim worked by the dispatcher has its run's id in `langfuse_tags` and in `propagate_attributes`, and keeps its session.
-  - [ ] Each claim run gets a saver of its own, and the pool waits 2 minutes for a connection.
-  - [ ] `npm run agent -- CLM-1001` works one claim. With no claim it exits with a message to name one.
-  - [ ] The service's operations follow the API rules.
-- [ ] `e2e/instructions.spec.ts` sees "Working a claim" and no "Running the queue". The other end-to-end tests pass.
-- [ ] A live check with no model. After `npm run reset`, with `npm run dev` running, I record a dispatch with no claims through the backend with `curl`. Then I restart `npm run dev`, and `GET /api/dispatches/latest` shows it stopped.
-- [ ] `npm run check` passes.
+- [x] `uv run pytest backend` passes, with tests that:
+  - [x] `create_dispatch` records the run and its claims in order, and a repeated run id returns 409
+  - [x] `finish_run` ends a running run and refuses one that has ended. `stop_running_runs` stops every running run and leaves the rest.
+  - [x] `get_latest_dispatch` is null before the first, and returns each claim with its state, cost and time in this dispatch only
+  - [x] the summary is built from the records: approved, declined and referred counts, each payout waiting for sign-off, and each claim left for a handler or still in progress
+  - [x] `get_instructions` returns only "Working a claim"
+- [x] `uv run pytest agent` passes on stub models:
+  - [x] Never more than N claims are worked at once. Ten claims at N=3, with `main.work` replaced by a stand-in that counts the claims running at once, never pass 3, and all ten finish.
+  - [x] A dispatch works every claim in progress and every waiting claim, oldest submitted first. It leaves out decided claims, claims left for a handler, and a claim this process is already working.
+  - [x] A claim that hits a rate limit carries on as the same attempt with one decision. Its model raises `ModelRateLimitError` through the `agent` node's retries, then decides. The claim keeps 1 attempt and its thread, and the steps before the error aren't recorded twice.
+  - [x] A claim that keeps hitting the rate limit stays in progress when the retries run out, with 1 attempt and its saved progress. The dispatch doesn't stop: the other claims are decided and the run is finished.
+  - [x] A claim that fails goes back and is tried once more in the same dispatch: it fails, then is decided, with 2 attempts. One that fails both times is left for a handler, and the dispatch goes on.
+  - [x] A second start is refused. While a dispatch runs on a stub that waits, a second `POST /dispatches` returns 409, and the first finishes.
+  - [x] When the service starts, a dispatch left running is marked stopped.
+  - [x] A claim stopped partway in one dispatch is carried on by the next, on the same thread and as the same attempt.
+  - [x] Cost and time are recorded with the dispatch's run.
+  - [x] A claim worked by the dispatcher has its run's id in `langfuse_tags` and in `propagate_attributes`, and keeps its session.
+  - [x] Each claim run gets a saver of its own, and the pool waits 2 minutes for a connection.
+  - [x] `npm run agent -- CLM-1001` works one claim. With no claim it exits with a message to name one.
+  - [x] The service's operations follow the API rules.
+- [x] `e2e/instructions.spec.ts` sees "Working a claim" and no "Running the queue". The other end-to-end tests pass.
+- [x] A live check with no model. After `npm run reset`, with `npm run dev` running, I record a dispatch with no claims through the backend with `curl`. Then I restart `npm run dev`, and `GET /api/dispatches/latest` shows it stopped.
+- [x] `npm run check` passes.
 
 ## Phase 3: Starting a dispatch from the dashboard
 

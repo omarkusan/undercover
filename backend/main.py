@@ -11,13 +11,14 @@ from typing import Annotated, Any, Literal, Self
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
-from sqlalchemy import Connection, RowMapping, Table, insert, select, update
+from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
 
 from backend import db, documents, payout
 
 Database = Annotated[Connection, Depends(db.database, scope="function")]
 INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
-AGENT_PARTS = [("queue", "Running the queue"), ("claim", "Working a claim")]
+AGENT_PARTS = [("claim", "Working a claim")]
+MAX_CLAIM_AGENTS = 25
 MAX_ATTEMPTS = 2
 AGENT_URL = "http://127.0.0.1:8002"
 PICK_UP_TIMEOUT = 5
@@ -43,6 +44,14 @@ SUMMARY = (
     "paid_amount",
 )
 HANDLER = ("handler_id", "name", "role", "can_approve_over_limit")
+RUN_CLAIM = (
+    "claim_id",
+    "customer_name",
+    "status",
+    "decision",
+    "payout",
+    "paid_amount",
+)
 
 
 @asynccontextmanager
@@ -81,7 +90,7 @@ def find_record(connection: Connection, table: Table, key: str, name: str) -> An
 
 
 def find_run(connection: Connection, run_id: str) -> dict[str, Any]:
-    """Return one run, with its to-do list."""
+    """Return one dispatch or evaluation."""
     row = connection.execute(select(db.runs).where(db.runs.c.run_id == run_id))
     return dict(found(row.mappings().first(), f"Run {run_id}"))
 
@@ -164,23 +173,16 @@ class Release(BaseModel):
     problem: str = Field(min_length=1)
 
 
-class RunStart(BaseModel):
+class NewDispatch(BaseModel):
     run_id: str = Field(min_length=1)
-    max_claims: int = Field(ge=1)
-
-
-class Todo(BaseModel):
-    text: str = Field(min_length=1)
-    status: Literal["to_do", "in_progress", "done", "left_for_handler"]
-
-
-class Todos(BaseModel):
-    todos: list[Todo]
+    max_concurrency: int = Field(ge=1, le=MAX_CLAIM_AGENTS)
+    model: str = Field(min_length=1)
+    reasoning_effort: Literal["low", "none"]
+    claim_ids: list[str]
 
 
 class RunEnd(BaseModel):
     status: Literal["finished", "stopped"]
-    summary: str = Field(min_length=1)
 
 
 class ModelCall(BaseModel):
@@ -512,55 +514,155 @@ def sign_off_claim(
     return find_claim(connection, claim_id)
 
 
-@app.post("/api/runs", operation_id="start_run")
-def start_run(start: RunStart, connection: Database) -> dict[str, Any]:
-    """Start a run of the queue, capped at a number of claims."""
+def seconds_between(started_at: str, finished_at: str | None) -> float:
+    """The seconds from a start until a finish, or until now if there's none yet."""
+    finished = datetime.fromisoformat(finished_at or now())
+    return (finished - datetime.fromisoformat(started_at)).total_seconds()
+
+
+def sums_by_claim(
+    connection: Connection, table: Table, run_id: str, *columns: Any
+) -> dict[str, Any]:
+    """Sum the model calls or work times of each claim in a run."""
+    rows = connection.execute(
+        select(table.c.claim_id, *columns)
+        .where(table.c.run_id == run_id)
+        .group_by(table.c.claim_id)
+    )
+    return {row[0]: row[1:] for row in rows}
+
+
+def run_claims(connection: Connection, run_id: str) -> list[dict[str, Any]]:
+    """A run's claims in order, each with its cost, its first start and its time in
+    this run alone."""
+    costs = sums_by_claim(
+        connection, db.model_calls, run_id, func.sum(db.model_calls.c.cost)
+    )
+    times = sums_by_claim(
+        connection,
+        db.work_times,
+        run_id,
+        func.min(db.work_times.c.started_at),
+        func.sum(db.work_times.c.seconds),
+    )
+    rows = connection.execute(
+        db.queue.join(db.run_claims, db.run_claims.c.claim_id == db.claims.c.claim_id)
+        .where(db.run_claims.c.run_id == run_id)
+        .order_by(db.run_claims.c.position)
+    ).mappings()
+    claims = []
+    for claim in map(claim_from, rows):
+        started_at, seconds = times.get(claim["claim_id"], (None, 0.0))
+        claims.append(
+            {key: claim[key] for key in RUN_CLAIM}
+            | {
+                "started_at": started_at,
+                "seconds": seconds,
+                "cost": costs.get(claim["claim_id"], (0.0,))[0],
+            }
+        )
+    return claims
+
+
+def summary(claims: list[dict[str, Any]]) -> dict[str, Any]:
+    """What a run came to, from the records: its decisions, the payouts waiting for a
+    sign-off, and the claims left for a handler or still in progress."""
+    decisions = [claim["decision"] for claim in claims]
+
+    def ids(status: str) -> list[str]:
+        return [claim["claim_id"] for claim in claims if claim["status"] == status]
+
+    return {
+        "approved": decisions.count("approve"),
+        "declined": decisions.count("decline"),
+        "referred": decisions.count("refer"),
+        "waiting_for_sign_off": [
+            {"claim_id": claim["claim_id"], "payout": claim["payout"]}
+            for claim in claims
+            if claim["status"] == "waiting_for_sign_off"
+        ],
+        "left_for_handler": ids("left_for_handler"),
+        "in_progress": ids("in_progress"),
+    }
+
+
+def run_report(connection: Connection, run: dict[str, Any]) -> dict[str, Any]:
+    """A run with its claims and totals, and its summary once it has ended."""
+    claims = run_claims(connection, run["run_id"])
+    return run | {
+        "claims": claims,
+        "seconds": seconds_between(run["started_at"], run["finished_at"]),
+        "agent_seconds": sum(claim["seconds"] for claim in claims),
+        "cost": sum(claim["cost"] for claim in claims),
+        "summary": None if run["status"] == "running" else summary(claims),
+    }
+
+
+@app.post("/api/dispatches", operation_id="create_dispatch")
+def create_dispatch(new: NewDispatch, connection: Database) -> dict[str, Any]:
+    """Record a dispatch, its settings and the claims it works, in order."""
     if connection.execute(
-        select(db.runs.c.run_id).where(db.runs.c.run_id == start.run_id)
+        select(db.runs.c.run_id).where(db.runs.c.run_id == new.run_id)
     ).first():
-        raise refuse(f"Run {start.run_id} has already started")
+        raise refuse(f"Run {new.run_id} has already started")
     connection.execute(
         insert(db.runs).values(
-            run_id=start.run_id,
-            started_at=now(),
-            max_claims=start.max_claims,
+            run_id=new.run_id,
+            kind="dispatch",
             status="running",
-            todos=[],
+            max_concurrency=new.max_concurrency,
+            model=new.model,
+            reasoning_effort=new.reasoning_effort,
+            started_at=now(),
         )
     )
-    return find_run(connection, start.run_id)
+    if new.claim_ids:
+        connection.execute(
+            insert(db.run_claims),
+            [
+                {"run_id": new.run_id, "position": position, "claim_id": claim_id}
+                for position, claim_id in enumerate(new.claim_ids)
+            ],
+        )
+    return run_report(connection, find_run(connection, new.run_id))
 
 
-@app.get("/api/runs/latest", operation_id="get_latest_run")
-def get_latest_run(connection: Database) -> dict[str, Any] | None:
-    """Get the latest run of the queue with its to-do list, or null before the first."""
-    latest = connection.execute(
-        select(db.runs).order_by(db.runs.c.number.desc()).limit(1)
+@app.get("/api/dispatches/latest", operation_id="get_latest_dispatch")
+def get_latest_dispatch(connection: Database) -> dict[str, Any] | None:
+    """Get the latest dispatch with its claims and totals, or null before the first."""
+    row = connection.execute(
+        select(db.runs)
+        .where(db.runs.c.kind == "dispatch")
+        .order_by(db.runs.c.number.desc())
+        .limit(1)
     ).mappings()
-    row = latest.first()
-    return None if row is None else dict(row)
+    latest = row.first()
+    return None if latest is None else run_report(connection, dict(latest))
 
 
-@app.put("/api/runs/{run_id}/todos", operation_id="update_todos")
-def update_todos(run_id: str, todos: Todos, connection: Database) -> dict[str, Any]:
-    """Replace the to-do list of a run that is still running."""
-    if find_run(connection, run_id)["status"] != "running":
-        raise refuse(f"Run {run_id} has ended, so its to-do list can't change")
-    items = [todo.model_dump() for todo in todos.todos]
+@app.post("/api/runs/stop-running", operation_id="stop_running_runs")
+def stop_running_runs(connection: Database) -> list[str]:
+    """Mark every dispatch or evaluation still running as stopped, and list them."""
+    running = connection.execute(
+        select(db.runs.c.run_id).where(db.runs.c.status == "running")
+    ).scalars()
+    run_ids = list(running)
     connection.execute(
-        update(db.runs).where(db.runs.c.run_id == run_id).values(todos=items)
+        update(db.runs)
+        .where(db.runs.c.run_id.in_(run_ids))
+        .values(status="stopped", finished_at=now())
     )
-    return find_run(connection, run_id)
+    return run_ids
 
 
 @app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
 def finish_run(run_id: str, end: RunEnd, connection: Database) -> dict[str, Any]:
-    """End a run, finished or stopped, with a summary for the handlers."""
+    """End a dispatch or evaluation that is running, as finished or stopped."""
     if find_run(connection, run_id)["status"] != "running":
         raise refuse(f"Run {run_id} has already ended")
     connection.execute(
         update(db.runs)
         .where(db.runs.c.run_id == run_id)
-        .values(status=end.status, summary=end.summary, finished_at=now())
+        .values(status=end.status, finished_at=now())
     )
     return find_run(connection, run_id)

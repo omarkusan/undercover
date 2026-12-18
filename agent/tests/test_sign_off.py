@@ -2,8 +2,8 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 
-from agent import graph, main, queue_agent, service
-from agent.tests.stubs import call, decision, reads, stub
+from agent import dispatcher, graph, main, service
+from agent.tests.stubs import decides, decision, per_claim, reads, stub
 
 
 def claim(client, claim_id="CLM-1001"):
@@ -76,29 +76,25 @@ def test_a_sign_off_tells_the_agent_s_service(client, pick_ups):
     assert pick_ups == ["CLM-1001"]
 
 
-def test_a_claim_signed_off_while_the_agent_was_away_is_paid_by_the_next_run(
-    client, monkeypatch
+def test_a_claim_signed_off_while_the_agent_was_away_is_paid_by_the_next_dispatch(
+    client, queue, monkeypatch
 ):
+    queue("CLM-1001", "CLM-1008")
     held(client)
     sign_off(client)
     assert claim(client)["paid_amount"] is None
-    untouched = stub()
-    declines = stub(decision("decline", 0, "CLM-1008"), AIMessage(content="No."))
-    models = [untouched, declines]
-    monkeypatch.setattr(main, "model", lambda: models.pop(0))
-    queue = stub(
-        call("work_claim", claim_id="CLM-1008"),
-        AIMessage(content="Carried on with CLM-1001 and declined CLM-1008."),
-    )
-    queue_agent.run_queue(1, queue)
+    model = per_claim(CLM_1001=[], CLM_1008=decides("CLM-1008"))
+    monkeypatch.setattr(main, "model", lambda: model)
+    lines = dispatcher.dispatch("dispatch-1", 3)
     paid = claim(client)
     assert paid["status"] == "decided"
     assert paid["paid_amount"] == 1250.0
-    assert untouched.received == []
+    assert paid["attempts"] == 1
     assert claim(client, "CLM-1008")["status"] == "decided"
-    assert queue.received[0][1].text.endswith(
-        "CLM-1001: approve, payout $1,250.00, paid."
-    )
+    assert sorted(lines) == [
+        "CLM-1001: approve, payout $1,250.00, paid.",
+        "CLM-1008: decline, payout $0.00.",
+    ]
 
 
 def test_the_agent_s_service_answers(agent_service):
