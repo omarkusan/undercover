@@ -119,10 +119,20 @@ def test_a_claim_that_fails_after_its_decision_is_carried_on_not_released(client
 
 
 def test_the_line_for_each_way_a_claim_can_end():
-    base = {"claim_id": "CLM-1002", "attempts": 1, "paid_amount": None}
+    base = {
+        "claim_id": "CLM-1002",
+        "attempts": 1,
+        "paid_amount": None,
+        "evaluation_id": None,
+    }
     approved = base | {"decision": "approve", "payout": 1150.0}
     assert main.outcome(approved | {"status": "waiting_for_sign_off"}, "") == (
         "CLM-1002: approve, payout $1,150.00, waiting for a handler's sign-off."
+    )
+    copy = approved | {"status": "waiting_for_sign_off", "evaluation_id": "eval-1"}
+    assert main.outcome(copy, "") == (
+        "CLM-1002: approve, payout $1,150.00, held for sign-off, which finishes a"
+        " copy in an evaluation."
     )
     paid = approved | {"status": "decided", "payout": 420.0, "paid_amount": 420.0}
     assert main.outcome(paid, "") == "CLM-1002: approve, payout $420.00, paid."

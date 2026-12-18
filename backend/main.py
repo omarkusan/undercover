@@ -10,7 +10,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
 
-from backend import agent_service, db, documents, payout
+from backend import agent_service, db, documents, evaluations, payout
 
 Database = Annotated[Connection, Depends(db.database, scope="function")]
 INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
@@ -151,16 +151,29 @@ class Release(BaseModel):
     problem: str = Field(min_length=1)
 
 
-class NewDispatch(BaseModel):
+class NewRun(BaseModel):
     run_id: str = Field(min_length=1)
     max_concurrency: int = Field(ge=1, le=MAX_CLAIM_AGENTS)
     model: str = Field(min_length=1)
     reasoning_effort: Literal["low", "none"]
+
+
+class NewDispatch(NewRun):
     claim_ids: list[str]
+
+
+class NewEvaluation(NewRun):
+    claim_set: evaluations.ClaimSet
+    tiny: bool
 
 
 class DispatchStart(BaseModel):
     max_concurrency: int = Field(ge=1, le=MAX_CLAIM_AGENTS)
+
+
+class EvaluationStart(DispatchStart):
+    claim_set: evaluations.ClaimSet
+    tiny: bool
 
 
 class RunEnd(BaseModel):
@@ -242,7 +255,7 @@ def health() -> dict[str, str]:
 def list_claims(connection: Database) -> list[dict[str, Any]]:
     """List the claims in the queue, oldest first, with where each one stands."""
     rows = connection.execute(
-        db.queue.order_by(
+        db.queue.where(db.claims.c.evaluation_id.is_(None)).order_by(
             db.claims.c.record["submitted_on"].as_string(), db.claims.c.claim_id
         )
     ).mappings()
@@ -475,6 +488,10 @@ def sign_off_claim(
     """Sign off an approved payout over the limit, so the agent picks it up and pays."""
     claim = find_claim(connection, claim_id)
     handler = find_record(connection, db.handlers, sign_off.handler_id, "Handler")
+    if claim["evaluation_id"] is not None:
+        raise refuse(
+            f"{claim_id} is a copy in an evaluation, so nobody can sign it off"
+        )
     if claim["status"] != "waiting_for_sign_off":
         raise refuse(
             f"{claim_id} is {STATES[claim['status']]}, so there is nothing to sign off"
@@ -580,24 +597,33 @@ def run_report(connection: Connection, run: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@app.post("/api/dispatches", operation_id="create_dispatch")
-def create_dispatch(new: NewDispatch, connection: Database) -> dict[str, Any]:
-    """Record a dispatch, its settings and the claims it works, in order."""
+def record_run(connection: Connection, kind: str, new: NewRun, **values: Any) -> int:
+    """Record a dispatch or evaluation as running, and return its number."""
     if connection.execute(
         select(db.runs.c.run_id).where(db.runs.c.run_id == new.run_id)
     ).first():
         raise refuse(f"Run {new.run_id} has already started")
-    connection.execute(
-        insert(db.runs).values(
+    row = connection.execute(
+        insert(db.runs)
+        .values(
             run_id=new.run_id,
-            kind="dispatch",
+            kind=kind,
             status="running",
             max_concurrency=new.max_concurrency,
             model=new.model,
             reasoning_effort=new.reasoning_effort,
             started_at=now(),
+            **values,
         )
+        .returning(db.runs.c.number)
     )
+    return row.scalar_one()
+
+
+@app.post("/api/dispatches", operation_id="create_dispatch")
+def create_dispatch(new: NewDispatch, connection: Database) -> dict[str, Any]:
+    """Record a dispatch, its settings and the claims it works, in order."""
+    record_run(connection, "dispatch", new)
     if new.claim_ids:
         connection.execute(
             insert(db.run_claims),
@@ -628,6 +654,24 @@ def get_latest_dispatch(connection: Database) -> dict[str, Any] | None:
     ).mappings()
     latest = row.first()
     return None if latest is None else run_report(connection, dict(latest))
+
+
+@app.post("/api/evaluations", operation_id="create_evaluation")
+def create_evaluation(new: NewEvaluation, connection: Database) -> dict[str, Any]:
+    """Record an evaluation and make its copies of the set's claims, by their ids."""
+    number = record_run(
+        connection, "evaluation", new, claim_set=new.claim_set, tiny=new.tiny
+    )
+    claim_ids = evaluations.copy_claims(
+        connection, new.run_id, number, new.claim_set, new.tiny
+    )
+    return {"run_id": new.run_id, "claim_ids": claim_ids}
+
+
+@app.post("/api/evaluations/start", operation_id="start_evaluation", status_code=202)
+def start_evaluation(start: EvaluationStart) -> dict[str, Any]:
+    """Ask the agent's service to start an evaluation of a set, or of its tiny five."""
+    return agent_service.start("evaluation", "/evaluations", start.model_dump())
 
 
 @app.post("/api/runs/stop-running", operation_id="stop_running_runs")

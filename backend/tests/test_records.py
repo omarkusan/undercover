@@ -85,6 +85,7 @@ def test_reset_seeds_again(client):
     with db.engine().begin() as connection:
         connection.execute(update(db.claims).values(status="decided"))
     assert db.reset().startswith(
-        "Seeded 25 claims, 50 policies, 49 customers and 3 handlers into "
+        "Seeded 25 claims, 50 policies, 49 customers and 3 handlers, with 25"
+        " held-out claims and 50 handlers' decisions, into "
     )
     assert client.get("/api/claims/CLM-1001").json()["status"] == "waiting"

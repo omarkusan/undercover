@@ -1,0 +1,74 @@
+"""Evaluations: copies of a labelled set's claims for the claim agent to work.
+
+With seeding, this is the only code that reads the answer key: the held-out
+claims and the handlers' decisions. No claim operation reads them.
+"""
+
+from typing import Any, Literal
+
+from sqlalchemy import Connection, insert, select
+
+from backend import db
+
+ClaimSet = Literal["evaluation", "held_out"]
+
+
+def picked(connection: Connection, claim_set: ClaimSet, tiny: bool) -> list[str]:
+    """The claims of a set, or only its five tiny ones, in order."""
+    decisions = db.handler_decisions.c
+    query = select(decisions.claim_id).where(decisions.claim_set == claim_set)
+    if tiny:
+        query = query.where(decisions.tiny.is_(True))
+    return list(connection.execute(query.order_by(decisions.claim_id)).scalars())
+
+
+def originals(
+    connection: Connection, claim_set: ClaimSet, claim_ids: list[str]
+) -> dict[str, Any]:
+    """Each claim's record as it first arrived: the queue's own claims as they were
+    seeded, whatever the queue has done since, or the held-out claims."""
+    table = db.claims if claim_set == "evaluation" else db.held_out_claims
+    rows = connection.execute(
+        select(table.c.claim_id, table.c.record).where(table.c.claim_id.in_(claim_ids))
+    )
+    return {claim_id: record for claim_id, record in rows}
+
+
+def copy_claims(
+    connection: Connection,
+    run_id: str,
+    number: int,
+    claim_set: ClaimSet,
+    tiny: bool,
+) -> list[str]:
+    """Copy each claim of the set into the claims table under a new id, such as
+    CLM-1001-E3, marked with the evaluation and waiting with no attempts. Return
+    the copies' ids."""
+    claim_ids = picked(connection, claim_set, tiny)
+    records = originals(connection, claim_set, claim_ids)
+    copies = {claim_id: f"{claim_id}-E{number}" for claim_id in claim_ids}
+    connection.execute(
+        insert(db.claims),
+        [
+            {
+                "claim_id": copy_id,
+                "record": records[claim_id] | {"claim_id": copy_id},
+                "status": "waiting",
+                "evaluation_id": run_id,
+            }
+            for claim_id, copy_id in copies.items()
+        ],
+    )
+    connection.execute(
+        insert(db.run_claims),
+        [
+            {
+                "run_id": run_id,
+                "position": position,
+                "claim_id": copy_id,
+                "copied_from": claim_id,
+            }
+            for position, (claim_id, copy_id) in enumerate(copies.items())
+        ],
+    )
+    return list(copies.values())

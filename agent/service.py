@@ -1,5 +1,5 @@
-"""The agent's service: starts dispatches, and picks a claim back up as soon as a
-handler signs it off."""
+"""The agent's service: starts dispatches and evaluations, and picks a claim back
+up as soon as a handler signs it off."""
 
 import os
 import threading
@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from typing import Literal
 from uuid import uuid4
 
 import httpx
@@ -71,6 +72,11 @@ class NewDispatch(BaseModel):
     max_concurrency: int = Field(ge=1, le=MAX_CLAIM_AGENTS)
 
 
+class NewEvaluation(NewDispatch):
+    claim_set: Literal["evaluation", "held_out"]
+    tiny: bool
+
+
 def start(kind: str, work: Callable[..., object], *args: object) -> dict[str, str]:
     """Start a run in the background and answer at once with its id, or refuse
     while one is going."""
@@ -108,3 +114,11 @@ def pick_up_claim(claim_id: str, later: BackgroundTasks) -> dict[str, str]:
 def start_dispatch(new: NewDispatch) -> dict[str, str]:
     """Start a dispatch with up to N claim agents at once, unless a run is going."""
     return start("dispatch", dispatcher.dispatch, new.max_concurrency)
+
+
+@app.post("/evaluations", operation_id="start_evaluation", status_code=202)
+def start_evaluation(new: NewEvaluation) -> dict[str, str]:
+    """Start an evaluation of a labelled set with N claim agents at once."""
+    return start(
+        "evaluation", dispatcher.evaluate, new.max_concurrency, new.claim_set, new.tiny
+    )

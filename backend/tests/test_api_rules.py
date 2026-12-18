@@ -60,20 +60,32 @@ def test_the_check_looks_inside_the_models_of_a_request(client):
         assert_no_optional_inputs(schema)
 
 
-def product_code(folder: str) -> str:
-    files = [
-        file
+def product_files(folder: str) -> dict[str, str]:
+    """The text of each product file in a folder, tests left out, by its name."""
+    return {
+        file.relative_to(ROOT).as_posix(): file.read_text(encoding="utf-8")
         for file in (ROOT / folder).rglob("*")
         if file.suffix in {".py", ".md"} and "tests" not in file.parts
-    ]
-    return "\n".join(file.read_text(encoding="utf-8") for file in files)
+    }
 
 
-def test_the_backend_never_reaches_the_answer_key():
-    assert "evals" not in product_code("backend")
+def test_only_seeding_reads_the_answer_key_files():
+    readers = {
+        name for name, text in product_files("backend").items() if "evals" in text
+    }
+    assert readers == {"backend/db.py"}
+
+
+def test_only_seeding_and_the_evaluations_read_the_answer_key_tables():
+    for table in ("handler_decisions", "held_out_claims"):
+        readers = {
+            name for name, text in product_files("backend").items() if table in text
+        }
+        assert readers == {"backend/db.py", "backend/evaluations.py"}, table
 
 
 def test_the_agent_reaches_data_only_through_the_backend():
-    code = product_code("agent")
+    code = "\n".join(product_files("agent").values())
     assert "data/" not in code
     assert "evals" not in code
+    assert "handler_decisions" not in code

@@ -1,4 +1,5 @@
-"""The dispatcher: works a dispatch's claims with up to N claim agents at once.
+"""The dispatcher: works the claims of a dispatch or an evaluation with up to N
+claim agents at once.
 
 A LangGraph graph with no model, in the style of labs/week2day4.ipynb. Each claim
 keeps its own thread and saves its own progress, so the dispatcher saves none.
@@ -19,10 +20,13 @@ WORKABLE = {"in_progress", "waiting"}
 
 
 class Dispatch(TypedDict):
-    """What the dispatcher keeps for one run: its claims and each one's line."""
+    """What the dispatcher keeps for one run: for an evaluation its set and whether
+    it's the tiny five, the claims to work and each one's line."""
 
     run_id: str
     max_concurrency: int
+    claim_set: str | None
+    tiny: bool
     claims: list[str]
     lines: Annotated[list[str], operator.add]
 
@@ -35,28 +39,39 @@ class Job(TypedDict):
 
 
 def list_claims(state: Dispatch) -> dict[str, Any]:
+    """The claims to work, recorded with the run and its settings: the queue's for
+    a dispatch, or an evaluation's own copies."""
+    model, effort = main.model_settings()
+    run = {
+        "run_id": state["run_id"],
+        "max_concurrency": state["max_concurrency"],
+        "model": model,
+        "reasoning_effort": effort,
+    }
+    if state["claim_set"] is None:
+        return {"claims": queue_claims(run)}
+    with tools.backend() as client:
+        response = client.post(
+            "/api/evaluations",
+            json=run | {"claim_set": state["claim_set"], "tiny": state["tiny"]},
+        )
+    return {"claims": response.raise_for_status().json()["claim_ids"]}
+
+
+def queue_claims(run: dict[str, Any]) -> list[str]:
     """Every claim in progress and every waiting claim, oldest submitted first,
     leaving out any this process is already working. Recorded with the dispatch."""
     with tools.backend() as client:
         queue = client.get("/api/claims").raise_for_status().json()
-    claims = [
-        claim["claim_id"]
-        for claim in queue
-        if claim["status"] in WORKABLE and claim["claim_id"] not in main.working
-    ]
-    model, effort = main.model_settings()
-    with tools.backend() as client:
+        claims = [
+            claim["claim_id"]
+            for claim in queue
+            if claim["status"] in WORKABLE and claim["claim_id"] not in main.working
+        ]
         client.post(
-            "/api/dispatches",
-            json={
-                "run_id": state["run_id"],
-                "max_concurrency": state["max_concurrency"],
-                "model": model,
-                "reasoning_effort": effort,
-                "claim_ids": claims,
-            },
+            "/api/dispatches", json=run | {"claim_ids": claims}
         ).raise_for_status()
-    return {"claims": claims}
+    return claims
 
 
 def fan_out(state: Dispatch) -> list[Send] | str:
@@ -125,8 +140,26 @@ def build() -> CompiledStateGraph[Any, Any]:
 
 def dispatch(run_id: str, n: int) -> list[str]:
     """Work every claim in progress and every waiting claim, n at once, and return
-    each claim's line. If the dispatcher itself fails, the run is marked stopped."""
-    start = Dispatch(run_id=run_id, max_concurrency=n, claims=[], lines=[])
+    each claim's line."""
+    return run(run_id, n, None, tiny=False)
+
+
+def evaluate(run_id: str, n: int, claim_set: str, tiny: bool) -> list[str]:
+    """Work copies of a labelled set's claims, or of its five tiny ones, n at once,
+    and return each copy's line."""
+    return run(run_id, n, claim_set, tiny)
+
+
+def run(run_id: str, n: int, claim_set: str | None, tiny: bool) -> list[str]:
+    """Run the dispatcher. If it fails itself, the run is marked stopped."""
+    start = Dispatch(
+        run_id=run_id,
+        max_concurrency=n,
+        claim_set=claim_set,
+        tiny=tiny,
+        claims=[],
+        lines=[],
+    )
     try:
         result = build().invoke(start, {"max_concurrency": n})
     except Exception as error:

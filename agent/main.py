@@ -236,11 +236,18 @@ def outcome(claim: dict[str, Any], problem: str) -> str:
     line = f"{claim_id}: {claim['decision']}, payout {money(claim['payout'])}"
     if claim["decision"] != "approve":
         return f"{line}."
+    return f"{line}, {payment(claim)}"
+
+
+def payment(claim: dict[str, Any]) -> str:
+    """Where an approval's payment stands."""
     if claim["paid_amount"] is not None:
-        return f"{line}, paid."
+        return "paid."
+    if claim["status"] == "waiting_for_sign_off" and claim["evaluation_id"]:
+        return "held for sign-off, which finishes a copy in an evaluation."
     if claim["status"] == "waiting_for_sign_off":
-        return f"{line}, waiting for a handler's sign-off."
-    return f"{line}, not paid yet. The next dispatch carries it on."
+        return "waiting for a handler's sign-off."
+    return "not paid yet. The next dispatch carries it on."
 
 
 def work(claim_id: str, run_id: str | None, llm: BaseChatModel | None = None) -> str:
@@ -259,7 +266,8 @@ def work(claim_id: str, run_id: str | None, llm: BaseChatModel | None = None) ->
 def work_claim(claim_id: str, run_id: str | None, llm: BaseChatModel | None) -> str:
     """Carry a claim on if it has saved progress, or start it on a new thread.
     Release it if it fails before it's decided, unless the model was rate limited
-    or timed out: then the error goes to the dispatcher, which carries it on."""
+    or timed out: then the error goes to the dispatcher, which carries it on.
+    Clear the saved progress of an evaluation's copy held for sign-off."""
     claim = get_claim(claim_id)
     state = saved_state(claim) if claim["status"] == "in_progress" else None
     thread_id = claim["thread_id"] if state and state.next else str(uuid4())
@@ -284,4 +292,7 @@ def work_claim(claim_id: str, run_id: str | None, llm: BaseChatModel | None) -> 
                 .raise_for_status()
                 .json()
             )
+    if claim["evaluation_id"] and claim["status"] == "waiting_for_sign_off":
+        # Nobody can sign off a copy, so its held approval finishes it.
+        graph.checkpointer().delete_thread(claim["thread_id"])
     return outcome(claim, problem.rstrip(".") + ".")

@@ -278,20 +278,20 @@ The brief was written against a build that differs from ours in a few names. I f
 
 **Success criteria**
 
-- [ ] `uv run pytest backend` passes, with tests that:
-  - [ ] seeding stores 25 held-out claims and 50 decisions, ten of them `tiny`, and the queue still has its 25 claims
-  - [ ] an evaluation of the evaluation set makes 25 copies, its `tiny` version 5, and the held-out set's `tiny` version 5. Each copy's record carries its new id, and it starts waiting.
-  - [ ] the queue is left as it was: `list_claims` is the same before and after an evaluation is made and worked through the API
-  - [ ] `get_claim` on a copy holds nothing from the handlers' decisions: none of their fields and none of their reasons' text
-  - [ ] a sign-off on a copy is refused with 409 and changes nothing
-  - [ ] only `backend/db.py` reads `data/evals/`, and no claim operation reads the answer-key tables
-- [ ] `uv run pytest agent` passes on stub models:
-  - [ ] An evaluation of the five `tiny` claims leaves the queue as it was. Its copies are decided. A copy approved over the limit is held for sign-off, counts as finished, and its saved progress is cleared. The run is finished.
-  - [ ] While the evaluation runs, every request the agent makes to the backend is recorded. None of them reads an evaluation, so none asks for the handlers' decisions.
-  - [ ] A dispatch after an evaluation works no copies.
-  - [ ] A start of either kind is refused while the other runs.
-- [ ] Against the dev backend with `curl`, and no model: an evaluation made through the API leaves the queue's counts as they were, and its copies' pages load. Then `npm run reset`.
-- [ ] `npm run check` passes.
+- [x] `uv run pytest backend` passes, with tests that:
+  - [x] seeding stores 25 held-out claims and 50 decisions, ten of them `tiny`, and the queue still has its 25 claims
+  - [x] an evaluation of the evaluation set makes 25 copies, its `tiny` version 5, and the held-out set's `tiny` version 5. Each copy's record carries its new id, and it starts waiting.
+  - [x] the queue is left as it was: `list_claims` is the same before and after an evaluation is made and worked through the API
+  - [x] `get_claim` on a copy holds nothing from the handlers' decisions: none of their fields and none of their reasons' text
+  - [x] a sign-off on a copy is refused with 409 and changes nothing
+  - [x] only `backend/db.py` reads `data/evals/`, and no claim operation reads the answer-key tables
+- [x] `uv run pytest agent` passes on stub models:
+  - [x] An evaluation of the five `tiny` claims leaves the queue as it was. Its copies are decided. A copy approved over the limit is held for sign-off, counts as finished, and its saved progress is cleared. The run is finished.
+  - [x] While the evaluation runs, every request the agent makes to the backend is recorded. None of them reads an evaluation, so none asks for the handlers' decisions.
+  - [x] A dispatch after an evaluation works no copies.
+  - [x] A start of either kind is refused while the other runs.
+- [x] Against the dev backend with `curl`, and no model: an evaluation made through the API leaves the queue's counts as they were, and its copies' pages load. Then `npm run reset`.
+- [x] `npm run check` passes.
 
 ## Phase 5: The scoreboard
 

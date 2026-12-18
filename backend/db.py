@@ -12,6 +12,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     Column,
     Connection,
     Engine,
@@ -54,6 +55,7 @@ claims = Table(
     Column("signed_off_at", Text),
     Column("paid_amount", Float),
     Column("paid_at", Text),
+    Column("evaluation_id", Text),
 )
 policies = Table(
     "policies",
@@ -116,6 +118,8 @@ runs = Table(
     Column("max_concurrency", Integer, nullable=False),
     Column("model", Text, nullable=False),
     Column("reasoning_effort", Text, nullable=False),
+    Column("claim_set", Text),
+    Column("tiny", Boolean),
     Column("started_at", Text, nullable=False),
     Column("finished_at", Text),
 )
@@ -125,6 +129,26 @@ run_claims = Table(
     Column("run_id", Text, primary_key=True),
     Column("position", Integer, primary_key=True),
     Column("claim_id", Text, nullable=False),
+    Column("copied_from", Text),
+)
+
+# The answer key, which only seeding and the evaluations read. No claim
+# operation reads these tables, and the agent never sees them.
+held_out_claims = Table(
+    "held_out_claims",
+    metadata,
+    Column("claim_id", Text, primary_key=True),
+    Column("record", JSON, nullable=False),
+)
+handler_decisions = Table(
+    "handler_decisions",
+    metadata,
+    Column("claim_set", Text, primary_key=True),
+    Column("claim_id", Text, primary_key=True),
+    Column("decision", Text, nullable=False),
+    Column("payout", Float, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("tiny", Boolean, nullable=False),
 )
 
 customer_name = customers.c.record["name"].as_string().label("customer_name")
@@ -193,21 +217,53 @@ def records(rows: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
     return [{key: row[key], "record": row} for row in rows]
 
 
-def seed(connection: Connection) -> None:
-    """Load the queue, policies, customers and handlers, with every claim waiting."""
-    queue_records = [
+def without_status(claims_file: str) -> list[dict[str, Any]]:
+    """The claims in a file as they arrived, without the status they were filed with."""
+    return [
         {key: value for key, value in claim.items() if key != "status"}
-        for claim in read("claims.json")
+        for claim in read(claims_file)
     ]
+
+
+def decisions(claim_set: str, decisions_file: str) -> list[dict[str, Any]]:
+    """The handlers' decisions on one of the labelled sets."""
+    return [
+        {
+            "claim_set": claim_set,
+            "claim_id": decision["claim_id"],
+            "decision": decision["decision"],
+            "payout": decision["payout"],
+            "reason": decision["reason"],
+            "tiny": decision["tiny"],
+        }
+        for decision in read(decisions_file)
+    ]
+
+
+def seed(connection: Connection) -> None:
+    """Load the queue, policies, customers and handlers, with every claim waiting,
+    and the answer key: the held-out claims and the handlers' decisions."""
     connection.execute(
         insert(claims),
-        [row | {"status": "waiting"} for row in records(queue_records, "claim_id")],
+        [
+            row | {"status": "waiting"}
+            for row in records(without_status("claims.json"), "claim_id")
+        ],
     )
     connection.execute(insert(policies), records(read("policies.json"), "policy_id"))
     connection.execute(
         insert(customers), records(read("customers.json"), "customer_id")
     )
     connection.execute(insert(handlers), records(read("handlers.json"), "handler_id"))
+    connection.execute(
+        insert(held_out_claims),
+        records(without_status("evals/held_out_claims.json"), "claim_id"),
+    )
+    connection.execute(
+        insert(handler_decisions),
+        decisions("evaluation", "evals/decisions.json")
+        + decisions("held_out", "evals/held_out_decisions.json"),
+    )
 
 
 def setup() -> None:
@@ -238,8 +294,9 @@ def reset() -> str:
         }
     return (
         f"Seeded {seeded['claims']} claims, {seeded['policies']} policies, "
-        f"{seeded['customers']} customers and {seeded['handlers']} handlers "
-        f"into {where()}"
+        f"{seeded['customers']} customers and {seeded['handlers']} handlers, "
+        f"with {seeded['held_out_claims']} held-out claims and "
+        f"{seeded['handler_decisions']} handlers' decisions, into {where()}"
     )
 
 
