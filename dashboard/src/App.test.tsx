@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { evaluation, finishedSummary } from "./scoreboard.testing";
 import {
   claimRoutes,
   fullClaim,
@@ -50,4 +51,29 @@ it("follows the address to a claim and to the instructions", async () => {
   ).toBeDefined();
   const instructions = screen.getByRole("link", { name: "Instructions" });
   expect(instructions.getAttribute("aria-current")).toBe("page");
+});
+
+it("follows the address to the scoreboard and an evaluation", async () => {
+  stubApi({
+    "/api/evaluations": [finishedSummary],
+    "/api/evaluations/evaluation-1a2b3c4d": evaluation,
+  });
+  render(<App />);
+  act(() => {
+    window.location.hash = "#/scoreboard";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  expect(
+    await screen.findByRole("heading", { name: "Scoreboard" }),
+  ).toBeDefined();
+  const scoreboard = screen.getByRole("link", { name: "Scoreboard" });
+  expect(scoreboard.getAttribute("aria-current")).toBe("page");
+  act(() => {
+    window.location.hash = "#/scoreboard/evaluation-1a2b3c4d";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  expect(
+    await screen.findByRole("heading", { name: "evaluation-1a2b3c4d" }),
+  ).toBeDefined();
+  expect(scoreboard.getAttribute("aria-current")).toBe("page");
 });

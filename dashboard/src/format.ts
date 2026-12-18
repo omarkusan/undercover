@@ -1,4 +1,4 @@
-import type { ClaimStatus, Decision } from "./api";
+import type { ClaimSet, ClaimStatus, Decision } from "./api";
 
 export const STATES: ClaimStatus[] = [
   "waiting",
@@ -21,6 +21,20 @@ export const decisionLabels: Record<Decision, string> = {
   decline: "Decline",
   refer: "Refer",
 };
+
+export const claimSetLabels: Record<ClaimSet, string> = {
+  evaluation: "The evaluation set",
+  held_out: "The held-out set",
+};
+
+/** Which claims an evaluation worked: its set, and whether only the tiny five. */
+export function setName(evaluation: {
+  claim_set: ClaimSet;
+  tiny: boolean;
+}): string {
+  const name = claimSetLabels[evaluation.claim_set];
+  return evaluation.tiny ? `${name}, tiny claims` : name;
+}
 
 const dollars = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -61,6 +75,11 @@ export function duration(seconds: number): string {
   if (whole < 60) return `${String(whole)}s`;
   const minutes = Math.floor(whole / 60);
   return `${String(minutes)}m ${String(whole % 60).padStart(2, "0")}s`;
+}
+
+/** A share such as 0.6, shown as 60%. */
+export function percent(share: number): string {
+  return `${String(Math.round(share * 100))}%`;
 }
 
 /** A calendar date such as 2026-06-24, shown as Jun 24, 2026. */

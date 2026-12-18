@@ -87,6 +87,7 @@ export const fullClaim: Claim = {
   signed_off_by: null,
   signed_off_at: null,
   paid_at: null,
+  evaluation_id: null,
 };
 
 export const policy: Policy = {

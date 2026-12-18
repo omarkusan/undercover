@@ -10,7 +10,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
 
-from backend import agent_service, db, documents, evaluations, payout
+from backend import agent_service, db, documents, evaluations, payout, scoring
 
 Database = Annotated[Connection, Depends(db.database, scope="function")]
 INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
@@ -531,7 +531,9 @@ def sums_by_claim(
     return {row[0]: row[1:] for row in rows}
 
 
-def run_claims(connection: Connection, run_id: str) -> list[dict[str, Any]]:
+def run_claims(
+    connection: Connection, run_id: str, fields: tuple[str, ...] = RUN_CLAIM
+) -> list[dict[str, Any]]:
     """A run's claims in order, each with its cost, its first start and its time in
     this run alone."""
     costs = sums_by_claim(
@@ -553,7 +555,7 @@ def run_claims(connection: Connection, run_id: str) -> list[dict[str, Any]]:
     for claim in map(claim_from, rows):
         started_at, seconds = times.get(claim["claim_id"], (None, 0.0))
         claims.append(
-            {key: claim[key] for key in RUN_CLAIM}
+            {key: claim[key] for key in fields}
             | {
                 "started_at": started_at,
                 "seconds": seconds,
@@ -672,6 +674,67 @@ def create_evaluation(new: NewEvaluation, connection: Database) -> dict[str, Any
 def start_evaluation(start: EvaluationStart) -> dict[str, Any]:
     """Ask the agent's service to start an evaluation of a set, or of its tiny five."""
     return agent_service.start("evaluation", "/evaluations", start.model_dump())
+
+
+def scored_claims(connection: Connection, run: dict[str, Any]) -> list[dict[str, Any]]:
+    """An evaluation's copies, each beside the handler's decision on its claim and
+    scored against it."""
+    expected = evaluations.handlers_decisions(
+        connection, run["run_id"], run["claim_set"]
+    )
+    claims = []
+    for claim in run_claims(connection, run["run_id"], (*RUN_CLAIM, "reasons")):
+        handler = expected[claim["claim_id"]]
+        claims.append(
+            claim
+            | {
+                "copied_from": handler["copied_from"],
+                "handler_decision": handler["decision"],
+                "handler_payout": handler["payout"],
+            }
+            | scoring.score(claim, handler)
+        )
+    return claims
+
+
+def evaluation_report(connection: Connection, run: dict[str, Any]) -> dict[str, Any]:
+    """An evaluation with its scored copies, its time and, once it has ended, its
+    measures."""
+    claims = scored_claims(connection, run)
+    return run | {
+        "claims": claims,
+        "seconds": seconds_between(run["started_at"], run["finished_at"]),
+        "measures": None if run["status"] == "running" else scoring.measures(claims),
+    }
+
+
+@app.get("/api/evaluations", operation_id="list_evaluations")
+def list_evaluations(connection: Database) -> list[dict[str, Any]]:
+    """List the evaluations, newest first, each with its settings and measures."""
+    rows = connection.execute(
+        select(db.runs)
+        .where(db.runs.c.kind == "evaluation")
+        .order_by(db.runs.c.number.desc())
+    ).mappings()
+    reports = [evaluation_report(connection, dict(row)) for row in rows]
+    return [
+        {key: value for key, value in report.items() if key != "claims"}
+        | {"claim_count": len(report["claims"])}
+        for report in reports
+    ]
+
+
+@app.get("/api/evaluations/{run_id}", operation_id="get_evaluation")
+def get_evaluation(run_id: str, connection: Database) -> dict[str, Any]:
+    """Get an evaluation with its measures and each copy beside the handler's."""
+    run = connection.execute(
+        select(db.runs).where(
+            (db.runs.c.run_id == run_id) & (db.runs.c.kind == "evaluation")
+        )
+    ).mappings()
+    return evaluation_report(
+        connection, dict(found(run.first(), f"Evaluation {run_id}"))
+    )
 
 
 @app.post("/api/runs/stop-running", operation_id="stop_running_runs")

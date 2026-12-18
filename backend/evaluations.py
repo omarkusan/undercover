@@ -72,3 +72,31 @@ def copy_claims(
         ],
     )
     return list(copies.values())
+
+
+def handlers_decisions(
+    connection: Connection, run_id: str, claim_set: ClaimSet
+) -> dict[str, dict[str, Any]]:
+    """The handler's decision and payout on the claim each copy in an evaluation
+    was made from, by the copy's id."""
+    decisions = db.handler_decisions.c
+    copies = db.run_claims.c
+    rows = connection.execute(
+        select(
+            copies.claim_id, copies.copied_from, decisions.decision, decisions.payout
+        )
+        .join(
+            db.handler_decisions,
+            (decisions.claim_id == copies.copied_from)
+            & (decisions.claim_set == claim_set),
+        )
+        .where(copies.run_id == run_id)
+    ).mappings()
+    return {
+        row["claim_id"]: {
+            "copied_from": row["copied_from"],
+            "decision": row["decision"],
+            "payout": row["payout"],
+        }
+        for row in rows
+    }

@@ -47,6 +47,7 @@ export interface Claim extends ClaimSummary {
   signed_off_by: string | null;
   signed_off_at: string | null;
   paid_at: string | null;
+  evaluation_id: string | null;
 }
 
 export interface Policy {
@@ -131,6 +132,52 @@ export interface Started {
   run_id: string;
 }
 
+export type ClaimSet = "evaluation" | "held_out";
+
+export interface Measures {
+  decision_accuracy: number;
+  accuracy: number;
+  mistake_cost: number;
+  straight_through: number;
+  cost_per_claim: number;
+  seconds_per_claim: number;
+}
+
+interface EvaluationRun {
+  run_id: string;
+  number: number;
+  kind: "evaluation";
+  status: RunStatus;
+  claim_set: ClaimSet;
+  tiny: boolean;
+  max_concurrency: number;
+  model: string;
+  reasoning_effort: "low" | "none";
+  started_at: string;
+  finished_at: string | null;
+  seconds: number;
+  measures: Measures | null;
+}
+
+export interface EvaluationSummary extends EvaluationRun {
+  claim_count: number;
+}
+
+export interface ScoredClaim extends RunClaim {
+  reasons: string | null;
+  copied_from: string;
+  handler_decision: Decision;
+  handler_payout: number;
+  decision_right: boolean;
+  right: boolean;
+  mistake_cost: number;
+  referred: boolean;
+}
+
+export interface Evaluation extends EvaluationRun {
+  claims: ScoredClaim[];
+}
+
 export interface Instructions {
   name: string;
   title: string;
@@ -170,6 +217,15 @@ export const api = {
   latestDispatch: () => request<Dispatch | null>("/api/dispatches/latest"),
   startDispatch: (claimAgents: number) =>
     post<Started>("/api/dispatches/start", { max_concurrency: claimAgents }),
+  evaluations: () => request<EvaluationSummary[]>("/api/evaluations"),
+  evaluation: (runId: string) =>
+    request<Evaluation>(`/api/evaluations/${runId}`),
+  startEvaluation: (claimAgents: number, claimSet: ClaimSet, tiny: boolean) =>
+    post<Started>("/api/evaluations/start", {
+      max_concurrency: claimAgents,
+      claim_set: claimSet,
+      tiny,
+    }),
   signOff: (claimId: string, handlerId: string) =>
     post<Claim>(`/api/claims/${claimId}/sign-off`, { handler_id: handlerId }),
 };

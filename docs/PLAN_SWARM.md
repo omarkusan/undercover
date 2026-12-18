@@ -307,13 +307,13 @@ The brief was written against a build that differs from ours in a few names. I f
 
 **Success criteria**
 
-- [ ] `uv run pytest backend` passes, with a test whose measures match ones worked out by hand. It plays out an evaluation of the five `tiny` claims of the evaluation set through the API, with one claim of each kind: a right approval, a right approval with the wrong amount, a wrongful decline, a wrongful approval held for sign-off and unpaid, and a claim left undecided. The test states the expected `decision_accuracy`, `accuracy`, cost of mistakes, straight-through rate, model cost per claim, time per claim and run time as numbers worked out by hand. There are also tests for the newest-first list and for a stopped evaluation.
-- [ ] Vitest passes for the Scoreboard page, the evaluation page with a miss marked, and a copy's claim page with no sign-off form. Dashboard coverage stays at least 80%.
-- [ ] `e2e/scoreboard.spec.ts` passes:
-  - [ ] Starting an evaluation of the held-out set's `tiny` claims with N=5 reaches the stand-in with `max_concurrency` 5, `claim_set` `held_out` and `tiny` true.
-  - [ ] An evaluation the test plays out through the API, as `e2e/run.spec.ts` does with a dispatch, appears on the scoreboard with every measure. It opens to its claims, with the handler's decision beside the agent's and the miss marked, and a claim's link opens its copy's page with no sign-off form.
-- [ ] In the browser with the Playwright MCP server, with an evaluation made through the dev backend's API and no model: the Scoreboard and evaluation pages have no horizontal scroll at 1280 and 390 pixels, and I check a light and a dark screenshot against `docs/BRAND.md`. Then `npm run reset`.
-- [ ] `npm run check` passes.
+- [x] `uv run pytest backend` passes, with a test whose measures match ones worked out by hand. It plays out an evaluation of the five `tiny` claims of the evaluation set through the API, with one claim of each kind: a right approval, a right approval with the wrong amount, a wrongful decline, a wrongful approval held for sign-off and unpaid, and a claim left undecided. The test states the expected `decision_accuracy`, `accuracy`, cost of mistakes, straight-through rate, model cost per claim, time per claim and run time as numbers worked out by hand. There are also tests for the newest-first list and for a stopped evaluation.
+- [x] Vitest passes for the Scoreboard page, the evaluation page with a miss marked, and a copy's claim page with no sign-off form. Dashboard coverage stays at least 80%.
+- [x] `e2e/scoreboard.spec.ts` passes:
+  - [x] Starting an evaluation of the held-out set's `tiny` claims with N=5 reaches the stand-in with `max_concurrency` 5, `claim_set` `held_out` and `tiny` true.
+  - [x] An evaluation the test plays out through the API, as `e2e/run.spec.ts` does with a dispatch, appears on the scoreboard with every measure. It opens to its claims, with the handler's decision beside the agent's and the miss marked, and a claim's link opens its copy's page with no sign-off form.
+- [x] In the browser with the Playwright MCP server, with an evaluation made through the dev backend's API and no model: the Scoreboard and evaluation pages have no horizontal scroll at 1280 and 390 pixels, and I check a light and a dark screenshot against `docs/BRAND.md`. Then `npm run reset`.
+- [x] `npm run check` passes.
 
 ## Phase 6: The live runs and the documents
 

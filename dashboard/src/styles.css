@@ -247,6 +247,72 @@ main {
   margin-bottom: 8px;
 }
 
+.start-form .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.start-form .check input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--sea-green);
+}
+
+.scores {
+  min-width: 72rem;
+}
+
+.scores th {
+  white-space: normal;
+}
+
+.scores td:first-child {
+  white-space: nowrap;
+}
+
+.scores td:nth-child(3) {
+  min-width: 11rem;
+}
+
+.cell-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.claim-title + .run-meta {
+  margin-top: 8px;
+}
+
+.copy-note {
+  margin: 10px 0 0;
+}
+
+.result {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.result.right {
+  background: var(--sea-green);
+  color: var(--midnight);
+}
+
+.result.miss {
+  background: var(--raspberry);
+  color: #ffffff;
+}
+
+tr.miss td {
+  background: color-mix(in srgb, var(--raspberry) 10%, transparent);
+}
+
 .run-summary {
   margin-top: 14px;
 }

@@ -154,7 +154,14 @@ export function DecisionPanel({
             </div>
           </dl>
           <p className="prose">{claim.reasons}</p>
-          <Payment claim={claim} onSignedOff={onSignedOff} />
+          {claim.evaluation_id && claim.status === "waiting_for_sign_off" ? (
+            <p className="payment muted">
+              Held for sign-off, which counts as finished in an evaluation.
+              Nothing will be paid.
+            </p>
+          ) : (
+            <Payment claim={claim} onSignedOff={onSignedOff} />
+          )}
         </>
       )}
     </section>

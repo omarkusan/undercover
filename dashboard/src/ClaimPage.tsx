@@ -15,6 +15,15 @@ function Overview({ claim }: Readonly<{ claim: Claim }>) {
         <StatusChip status={claim.status} />
       </div>
       <p className="claim-summary">{claim.summary}</p>
+      {claim.evaluation_id && (
+        <p className="copy-note">
+          A copy worked in{" "}
+          <a className="mono" href={`#/scoreboard/${claim.evaluation_id}`}>
+            {claim.evaluation_id}
+          </a>
+          . Copies stay out of the queue, and nobody signs them off.
+        </p>
+      )}
       <dl className="facts">
         <div>
           <dt>Customer</dt>
@@ -109,7 +118,13 @@ export function ClaimPage({ claimId }: Readonly<{ claimId: string }>) {
   return (
     <>
       <p className="back">
-        <a href="#/">Back to the queue</a>
+        {claim?.evaluation_id ? (
+          <a href={`#/scoreboard/${claim.evaluation_id}`}>
+            Back to the evaluation
+          </a>
+        ) : (
+          <a href="#/">Back to the queue</a>
+        )}
       </p>
       {failed && (
         <p role="alert" className="alert">

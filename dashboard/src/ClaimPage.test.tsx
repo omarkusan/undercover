@@ -282,3 +282,32 @@ it("says so when the claim can't be loaded", async () => {
     "This claim can't be loaded right now. The page keeps trying.",
   );
 });
+
+it("shows a copy held for sign-off, with no sign-off form", async () => {
+  const copy = {
+    ...fullClaim,
+    claim_id: "CLM-1002-E3",
+    evaluation_id: "evaluation-1a2b3c4d",
+  };
+  stubApi(claimRoutes(copy, steps));
+  render(<ClaimPage claimId="CLM-1002-E3" />);
+  expect(
+    await screen.findByText(
+      "Held for sign-off, which counts as finished in an evaluation. Nothing will be paid.",
+    ),
+  ).toBeDefined();
+  expect(screen.queryByRole("button", { name: /Sign off/ })).toBeNull();
+  expect(screen.queryByLabelText("Handler")).toBeNull();
+  const links = screen
+    .getAllByRole("link")
+    .map((link) => [link.textContent, link.getAttribute("href")]);
+  expect(links).toContainEqual([
+    "Back to the evaluation",
+    "#/scoreboard/evaluation-1a2b3c4d",
+  ]);
+  expect(links).toContainEqual([
+    "evaluation-1a2b3c4d",
+    "#/scoreboard/evaluation-1a2b3c4d",
+  ]);
+  expect(section("Overview").getByText(/A copy worked in/)).toBeDefined();
+});
