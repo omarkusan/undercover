@@ -46,7 +46,7 @@ def score(claim: dict[str, Any], expected: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def measures(claims: list[dict[str, Any]]) -> dict[str, float] | None:
+def measures(claims: list[dict[str, Any]]) -> dict[str, float | None] | None:
     """The measures over a run's scored claims, or None if it has none."""
     if not claims:
         return None
@@ -62,4 +62,13 @@ def measures(claims: list[dict[str, Any]]) -> dict[str, float] | None:
         "straight_through": 1 - share("referred"),
         "cost_per_claim": sum(claim["cost"] for claim in claims) / count,
         "seconds_per_claim": sum(claim["seconds"] for claim in claims) / count,
+        "grade": average_grade(claims),
+        "judge_cost": sum(claim["judge_cost"] or 0.0 for claim in claims),
     }
+
+
+def average_grade(claims: list[dict[str, Any]]) -> float | None:
+    """The judge's average grade over the claims it graded, or None if it graded
+    none. A claim it couldn't grade is left out."""
+    grades = [claim["grade"] for claim in claims if claim["grade"] is not None]
+    return sum(grades) / len(grades) if grades else None

@@ -31,9 +31,11 @@ it("shows the measures, then each claim beside the handler's decision", async ()
   expect(facts).toEqual([
     ["Decisions right", "60%"],
     ["Right with the payout", "40%"],
+    ["Judge's grade", "1.60"],
     ["Cost of mistakes", "$2,760.00"],
     ["Straight through", "80%"],
     ["Model cost per claim", "$0.02"],
+    ["Judge's cost", "$0.0001"],
     ["Time per claim", "20s"],
     ["Run time", "2m 30s"],
   ]);
@@ -51,20 +53,31 @@ it("shows the measures, then each claim beside the handler's decision", async ()
     "Approve $50.00",
     "Right",
     "",
+    "B 2.30",
+    "Yes",
+    "Yes",
     "10s",
     "$0.01",
   ]);
+  expect(within(right).getByText("B").className).toBe("letter letter-B");
   expect(right.className).toBe("");
-  expect(cells(undecided).slice(3, 6)).toEqual([
+  expect(cells(undecided).slice(3, 10)).toEqual([
     "Refer $0.00",
     "Undecided",
     "Right",
+    "",
+    "F 0.00",
+    "No",
+    "No",
   ]);
-  expect(cells(missed).slice(3, 7)).toEqual([
+  expect(cells(missed).slice(3, 10)).toEqual([
     "Approve $825.00",
     "Decline $0.00",
     "Miss",
     "$1,500.00",
+    "Not graded",
+    "",
+    "",
   ]);
   expect(missed.className).toBe("miss");
   expect(within(missed).getByText("Miss").className).toBe("result miss");

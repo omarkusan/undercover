@@ -5,6 +5,7 @@ import {
   claimSetLabels,
   cost,
   duration,
+  gradeScore,
   money,
   percent,
   setName,
@@ -94,6 +95,12 @@ function EvaluationForm() {
   );
 }
 
+/** The judge's average grade, or why there isn't one. */
+export function Grade({ grade }: Readonly<{ grade: number | null }>) {
+  if (grade === null) return <span className="muted not-yet">Not graded</span>;
+  return <>{gradeScore(grade)}</>;
+}
+
 function EvaluationRow({
   evaluation,
 }: Readonly<{ evaluation: EvaluationSummary }>) {
@@ -121,11 +128,13 @@ function EvaluationRow({
         {measures && percent(measures.decision_accuracy)}
       </td>
       <td className="number">{measures && percent(measures.accuracy)}</td>
+      <td className="number">{measures && <Grade grade={measures.grade} />}</td>
       <td className="number">{measures && money(measures.mistake_cost)}</td>
       <td className="number">
         {measures && percent(measures.straight_through)}
       </td>
       <td className="number">{measures && cost(measures.cost_per_claim)}</td>
+      <td className="number">{measures && cost(measures.judge_cost)}</td>
       <td className="number">
         {measures && duration(measures.seconds_per_claim)}
       </td>
@@ -161,6 +170,9 @@ function Evaluations() {
                   Right with the payout
                 </th>
                 <th scope="col" className="number">
+                  Grade
+                </th>
+                <th scope="col" className="number">
                   Cost of mistakes
                 </th>
                 <th scope="col" className="number">
@@ -168,6 +180,9 @@ function Evaluations() {
                 </th>
                 <th scope="col" className="number">
                   Model cost per claim
+                </th>
+                <th scope="col" className="number">
+                  Judge's cost
                 </th>
                 <th scope="col" className="number">
                   Time per claim

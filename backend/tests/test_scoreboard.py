@@ -92,6 +92,9 @@ def test_the_measures_match_ones_worked_out_by_hand(played_out):
             "straight_through": 4 / 5,
             "cost_per_claim": 0.10 / 5,
             "seconds_per_claim": 100 / 5,
+            # Four copies graded B, 2.0, by the stub judge, and the undecided one F.
+            "grade": 4 * 2.0 / 5,
+            "judge_cost": 4 * 0.00002,
         }
     )
 

@@ -74,6 +74,50 @@ def copy_claims(
     return list(copies.values())
 
 
+def for_the_judge(
+    connection: Connection, run_id: str, claim_set: ClaimSet
+) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
+    """Each copy in an evaluation, by its id, as the judge grades it: the handler's
+    decision, reason and reference on its claim, beside the agent's decision,
+    reasons and section. Only the judge receives the handlers' reasons."""
+    decisions = db.handler_decisions.c
+    copies = db.run_claims.c
+    claims = db.claims.c
+    rows = connection.execute(
+        select(
+            copies.claim_id,
+            decisions.decision.label("handler_decision"),
+            decisions.reason,
+            decisions.reference,
+            claims.decision,
+            claims.reasons,
+            claims.policy_section,
+        )
+        .join(
+            db.handler_decisions,
+            (decisions.claim_id == copies.copied_from)
+            & (decisions.claim_set == claim_set),
+        )
+        .join(db.claims, claims.claim_id == copies.claim_id)
+        .where(copies.run_id == run_id)
+    ).mappings()
+    return {
+        row["claim_id"]: (
+            {
+                "decision": row["handler_decision"],
+                "reason": row["reason"],
+                "reference": row["reference"],
+            },
+            {
+                "decision": row["decision"],
+                "reasons": row["reasons"],
+                "policy_section": row["policy_section"],
+            },
+        )
+        for row in rows
+    }
+
+
 def handlers_decisions(
     connection: Connection, run_id: str, claim_set: ClaimSet
 ) -> dict[str, dict[str, Any]]:

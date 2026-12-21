@@ -137,6 +137,12 @@ run_claims = Table(
     Column("position", Integer, primary_key=True),
     Column("claim_id", Text, nullable=False),
     Column("copied_from", Text),
+    # The judge's grade on an evaluation's copy, or none if it couldn't grade it.
+    Column("grade", Float),
+    Column("letter", Text),
+    Column("same_grounds", Float),
+    Column("same_section", Float),
+    Column("judge_cost", Float),
 )
 
 # The claim agent's configuration in versions: its instructions, model and
@@ -199,6 +205,7 @@ handler_decisions = Table(
     Column("decision", Text, nullable=False),
     Column("payout", Float, nullable=False),
     Column("reason", Text, nullable=False),
+    Column("reference", Text, nullable=False),
     Column("tiny", Boolean, nullable=False),
 )
 
@@ -285,6 +292,7 @@ def decisions(claim_set: str, decisions_file: str) -> list[dict[str, Any]]:
             "decision": decision["decision"],
             "payout": decision["payout"],
             "reason": decision["reason"],
+            "reference": decision["reference"],
             "tiny": decision["tiny"],
         }
         for decision in read(decisions_file)

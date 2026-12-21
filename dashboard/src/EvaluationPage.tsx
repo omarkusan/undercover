@@ -1,14 +1,17 @@
-import { useCallback } from "react";
+import { type ReactNode, useCallback } from "react";
 import { api, type Evaluation, type ScoredClaim } from "./api";
 import {
+  check,
   cost,
   dateTime,
   decisionLabels,
   duration,
   money,
+  gradeScore,
   percent,
   setName,
 } from "./format";
+import { Grade } from "./ScoreboardPage";
 import { RunStatusChip, StatusChip } from "./StatusChip";
 import { useData } from "./useData";
 
@@ -22,12 +25,14 @@ function Measures({ evaluation }: Readonly<{ evaluation: Evaluation }>) {
       </p>
     );
   }
-  const facts: [string, string][] = [
+  const facts: [string, ReactNode][] = [
     ["Decisions right", percent(measures.decision_accuracy)],
     ["Right with the payout", percent(measures.accuracy)],
+    ["Judge's grade", <Grade key="grade" grade={measures.grade} />],
     ["Cost of mistakes", money(measures.mistake_cost)],
     ["Straight through", percent(measures.straight_through)],
     ["Model cost per claim", cost(measures.cost_per_claim)],
+    ["Judge's cost", cost(measures.judge_cost)],
     ["Time per claim", duration(measures.seconds_per_claim)],
     ["Run time", duration(evaluation.seconds)],
   ];
@@ -56,6 +61,19 @@ function Answer({
   );
 }
 
+/** A copy's grade from the judge: its letter and score, or not graded. */
+function CopyGrade({ claim }: Readonly<{ claim: ScoredClaim }>) {
+  if (claim.grade === null || claim.letter === null) {
+    return <span className="muted not-yet">Not graded</span>;
+  }
+  return (
+    <>
+      <span className={`letter letter-${claim.letter}`}>{claim.letter}</span>{" "}
+      {gradeScore(claim.grade)}
+    </>
+  );
+}
+
 function ScoredClaims({ claims }: Readonly<{ claims: ScoredClaim[] }>) {
   return (
     <div className="table-scroll">
@@ -71,6 +89,11 @@ function ScoredClaims({ claims }: Readonly<{ claims: ScoredClaim[] }>) {
             <th scope="col" className="number">
               Cost of the mistake
             </th>
+            <th scope="col" className="number">
+              Grade
+            </th>
+            <th scope="col">Same grounds</th>
+            <th scope="col">Same section</th>
             <th scope="col" className="number">
               Time
             </th>
@@ -105,6 +128,15 @@ function ScoredClaims({ claims }: Readonly<{ claims: ScoredClaim[] }>) {
               </td>
               <td className="number">
                 {claim.mistake_cost > 0 && money(claim.mistake_cost)}
+              </td>
+              <td className="number">
+                <CopyGrade claim={claim} />
+              </td>
+              <td>
+                {claim.same_grounds !== null && check(claim.same_grounds)}
+              </td>
+              <td>
+                {claim.same_section !== null && check(claim.same_section)}
               </td>
               <td className="number">{duration(claim.seconds)}</td>
               <td className="number">{cost(claim.cost)}</td>

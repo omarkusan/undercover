@@ -113,3 +113,8 @@ export function reading(text: string): [string, string] {
 export function gradeScore(grade: number): string {
   return grade.toFixed(2);
 }
+
+/** One of the judge's checks, yes when it thinks it more likely than not. */
+export function check(probability: number): string {
+  return probability > 0.5 ? "Yes" : "No";
+}

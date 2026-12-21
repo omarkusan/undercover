@@ -109,6 +109,8 @@ it("lists the evaluations newest first with every measure", async () => {
     "",
     "",
     "",
+    "",
+    "",
     "42s",
   ]);
   expect(finished).toEqual([
@@ -117,9 +119,11 @@ it("lists the evaluations newest first with every measure", async () => {
     "The evaluation set, tiny claims5 copies, 5 at once",
     "60%",
     "40%",
+    "1.60",
     "$2,760.00",
     "80%",
     "$0.02",
+    "$0.0001",
     "20s",
     "2m 30s",
   ]);
@@ -128,6 +132,19 @@ it("lists the evaluations newest first with every measure", async () => {
       .getByRole("link", { name: "evaluation-1a2b3c4d" })
       .getAttribute("href"),
   ).toBe("#/scoreboard/evaluation-1a2b3c4d");
+});
+
+it("says so when the judge graded none of an evaluation's claims", async () => {
+  stubApi({
+    "/api/evaluations": [
+      {
+        ...finishedSummary,
+        measures: { ...finishedSummary.measures, grade: null, judge_cost: 0 },
+      },
+    ],
+  });
+  render(<ScoreboardPage />);
+  expect(await screen.findByText("Not graded")).toBeDefined();
 });
 
 it("marks a stopped evaluation", async () => {

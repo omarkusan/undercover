@@ -170,17 +170,17 @@ Reads stay open, because the claim agent reads claims without a sign-in until We
 
 **Success criteria**
 
-- [ ] `uv run pytest backend` passes, with tests that:
-  - [ ] The letter is the most likely level when it differs from the rounded score. For example, probabilities of 0.4, 0.0, 0.3 and 0.3 give a score of 1.5 and the letter F.
-  - [ ] A copy the agent didn't decide is graded F with no call to the judge.
-  - [ ] A copy whose judge call fails or times out is not graded and is left out of the average, and a run where every call fails has no grade.
-  - [ ] The judge's cost is recorded with the evaluation and isn't counted in the model cost per claim.
-  - [ ] No operation returns a held-out claim's `reason` or `reference`.
-  - [ ] `finish_run` grades 25 copies in parallel within 20 seconds when each stub call takes 9 seconds.
-- [ ] `uv run pytest agent` passes. The claim agent's modules still have no way to the scores or the handlers' decisions: a test checks that no route `agent/tools.py`, `main.py`, `graph.py` or `dispatcher.py` calls is an evaluation read, a round operation or the improver's view.
-- [ ] Vitest and `e2e/scoreboard.spec.ts` show the grade on the Scoreboard and the grade with the two checks on an evaluation's page, against the judge stand-in.
-- [ ] One live call: `uv run --env-file .env python -c` on `backend.judge` grades the handler's own reason for CLM-1001 as B or A, and a different claim's reason as F, as in the lab.
-- [ ] `npm run check` passes.
+- [x] `uv run pytest backend` passes, with tests that:
+  - [x] The letter is the most likely level when it differs from the rounded score. For example, probabilities of 0.4, 0.0, 0.3 and 0.3 give a score of 1.5 and the letter F.
+  - [x] A copy the agent didn't decide is graded F with no call to the judge.
+  - [x] A copy whose judge call fails or times out is not graded and is left out of the average, and a run where every call fails has no grade.
+  - [x] The judge's cost is recorded with the evaluation and isn't counted in the model cost per claim.
+  - [x] No operation returns a held-out claim's `reason` or `reference`.
+  - [x] `finish_run` grades 25 copies in parallel within 20 seconds when each stub call takes 9 seconds.
+- [x] `uv run pytest agent` passes. The claim agent's modules still have no way to the scores or the handlers' decisions: a test checks that no route `agent/tools.py`, `main.py`, `graph.py` or `dispatcher.py` calls is an evaluation read, a round operation or the improver's view.
+- [x] Vitest and `e2e/scoreboard.spec.ts` show the grade on the Scoreboard and the grade with the two checks on an evaluation's page, against the judge stand-in.
+- [x] One live call: `uv run --env-file .env python -c` on `backend.judge` grades the handler's own reason for CLM-1001 as B or A, and a different claim's reason as F, as in the lab.
+- [x] `npm run check` passes.
 
 ## Phase 4: Rounds and the improver
 

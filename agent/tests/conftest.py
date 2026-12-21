@@ -10,6 +10,7 @@ from agent import dispatcher, graph, service, tools
 from backend import agent_service as service_client
 from backend import db
 from backend.main import app
+from backend.tests.judging import stand_in_judge  # noqa: F401
 from backend.tests.sign_in import stand_in_auth  # noqa: F401
 
 SECRETS = (

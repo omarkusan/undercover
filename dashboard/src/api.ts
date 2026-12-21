@@ -148,6 +148,9 @@ export interface Measures {
   straight_through: number;
   cost_per_claim: number;
   seconds_per_claim: number;
+  /** The judge's average grade, from 0 for F to 3 for A, or null if none graded. */
+  grade: number | null;
+  judge_cost: number;
 }
 
 interface EvaluationRun {
@@ -171,8 +174,19 @@ export interface EvaluationSummary extends EvaluationRun {
   claim_count: number;
 }
 
+export type Letter = "F" | "C" | "B" | "A";
+
 export interface ScoredClaim extends RunClaim {
   reasons: string | null;
+  policy_section: string | null;
+  /** The judge's grade, or null when it couldn't grade the copy. */
+  grade: number | null;
+  letter: Letter | null;
+  /** How likely the judge thinks it is that the agent gave the handler's
+   * grounds, and the handler's section. */
+  same_grounds: number | null;
+  same_section: number | null;
+  judge_cost: number | null;
   copied_from: string;
   handler_decision: Decision;
   handler_payout: number;

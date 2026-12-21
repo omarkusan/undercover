@@ -99,12 +99,16 @@ test("an evaluation played out through the API shows on the scoreboard", async (
     .getByRole("region", { name: "Evaluations" })
     .getByRole("row")
     .filter({ hasText: RUN });
+  // The judge stand-in grades the four right decisions B (2.0) and the miss F
+  // (0.4), at $0.00002 a call.
   for (const text of [
     "Finished",
     "The held-out set, tiny claims",
     "80%",
+    "1.68",
     "$1,200.00",
     "$0.01",
+    "$0.0001",
     "20s",
   ]) {
     await expect(row).toContainText(text);
@@ -121,7 +125,15 @@ test("an evaluation played out through the API shows on the scoreboard", async (
   await expect(miss).toContainText("Decline $0.00");
   await expect(miss).toContainText("Approve $1,200.00");
   await expect(miss).toContainText("Miss");
+  await expect(miss).toContainText("F 0.40");
   await expect(claims.locator("tr.miss")).toHaveCount(1);
+  const right = claims.getByRole("row").filter({ hasText: copies[0] });
+  await expect(right).toContainText("B 2.00");
+  await expect(right.getByRole("cell", { name: "Yes" })).toHaveCount(2);
+  await expect(miss.getByRole("cell", { name: "No" })).toHaveCount(2);
+  const facts = page.locator(".measures");
+  await expect(facts).toContainText("Judge's grade1.68");
+  await expect(facts).toContainText("Judge's cost$0.0001");
 
   await miss.getByRole("link", { name: copies[4] }).click();
   await expect(page.getByRole("heading", { name: copies[4] })).toBeVisible();

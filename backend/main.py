@@ -15,6 +15,7 @@ from backend import (
     db,
     documents,
     evaluations,
+    judge,
     payout,
     scoring,
     settings,
@@ -54,6 +55,8 @@ RUN_CLAIM = (
     "payout",
     "paid_amount",
 )
+# The judge's grade on each of an evaluation's copies.
+GRADED = ("grade", "letter", "same_grounds", "same_section", "judge_cost")
 
 
 @asynccontextmanager
@@ -601,6 +604,7 @@ def run_claims(
     )
     rows = connection.execute(
         db.queue.join(db.run_claims, db.run_claims.c.claim_id == db.claims.c.claim_id)
+        .add_columns(*(db.run_claims.c[name] for name in GRADED))
         .where(db.run_claims.c.run_id == run_id)
         .order_by(db.run_claims.c.position)
     ).mappings()
@@ -748,7 +752,8 @@ def scored_claims(connection: Connection, run: dict[str, Any]) -> list[dict[str,
         connection, run["run_id"], run["claim_set"]
     )
     claims = []
-    for claim in run_claims(connection, run["run_id"], (*RUN_CLAIM, "reasons")):
+    fields = (*RUN_CLAIM, "reasons", "policy_section", *GRADED)
+    for claim in run_claims(connection, run["run_id"], fields):
         handler = expected[claim["claim_id"]]
         claims.append(
             claim
@@ -824,14 +829,42 @@ def stop_running_runs(connection: Database) -> list[str]:
     return run_ids
 
 
-@app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
-def finish_run(run_id: str, end: RunEnd, connection: Database) -> dict[str, Any]:
-    """End a dispatch or evaluation that is running, as finished or stopped."""
-    if find_run(connection, run_id)["status"] != "running":
+def running(connection: Connection, run_id: str) -> dict[str, Any]:
+    """Return a run that hasn't ended, or refuse."""
+    run = find_run(connection, run_id)
+    if run["status"] != "running":
         raise refuse(f"Run {run_id} has already ended")
-    connection.execute(
-        update(db.runs)
-        .where(db.runs.c.run_id == run_id)
-        .values(status=end.status, finished_at=now())
-    )
-    return find_run(connection, run_id)
+    return run
+
+
+@app.post("/api/runs/{run_id}/finish", operation_id="finish_run")
+def finish_run(run_id: str, end: RunEnd) -> dict[str, Any]:
+    """End a running dispatch or evaluation, grading an evaluation's copies first."""
+    # The judge grades every copy at once, and no connection is held while it
+    # works, for up to 10 seconds.
+    with db.engine().connect() as connection:
+        run = running(connection, run_id)
+        to_grade = (
+            evaluations.for_the_judge(connection, run_id, run["claim_set"])
+            if run["kind"] == "evaluation"
+            else {}
+        )
+    grades = judge.grade_all(to_grade)
+    with db.engine().begin() as connection:
+        running(connection, run_id)
+        for claim_id, grade in grades.items():
+            if grade is not None:
+                connection.execute(
+                    update(db.run_claims)
+                    .where(
+                        (db.run_claims.c.run_id == run_id)
+                        & (db.run_claims.c.claim_id == claim_id)
+                    )
+                    .values(**grade)
+                )
+        connection.execute(
+            update(db.runs)
+            .where(db.runs.c.run_id == run_id)
+            .values(status=end.status, finished_at=now())
+        )
+        return find_run(connection, run_id)

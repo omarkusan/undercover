@@ -920,3 +920,27 @@ table.diff td {
 .check input {
   accent-color: var(--heading);
 }
+
+/* The judge's letter for a copy. */
+.letter {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-family: var(--sans);
+  font-weight: 700;
+  text-align: center;
+}
+
+.letter-A,
+.letter-B {
+  background: color-mix(in srgb, var(--sea-green) 30%, transparent);
+}
+
+.letter-C {
+  background: color-mix(in srgb, var(--marigold) 35%, transparent);
+}
+
+.letter-F {
+  background: color-mix(in srgb, var(--raspberry) 25%, transparent);
+}
