@@ -449,6 +449,18 @@ def test_the_signed_in_handler_is_known(client):
     }
 
 
+def test_a_sign_in_allows_for_clocks_a_few_seconds_apart(client):
+    def me(**kwargs):
+        return client.get("/api/me", headers=as_handler("dana", **kwargs))
+
+    leeway = auth.CLOCK_LEEWAY_SECONDS
+    assert me(clock_ahead=3).status_code == 200
+    assert me(clock_ahead=leeway - 5).status_code == 200
+    assert me(expires_in=-(leeway - 5)).status_code == 200
+    assert me(clock_ahead=leeway + 30).status_code == 401
+    assert me(expires_in=-(leeway + 30)).status_code == 401
+
+
 def test_only_dana_can_sign_off_over_the_limit():
     handlers = {h["name"]: h for h in db.read("handlers.json")}
     assert {name for name, h in handlers.items() if h["can_approve_over_limit"]} == {

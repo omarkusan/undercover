@@ -18,6 +18,9 @@ from backend import db
 
 AUDIENCE = "authenticated"
 ALGORITHMS = ["ES256", "RS256"]
+# Supabase's clock and ours can differ by a few seconds, so a token issued just
+# "in the future" by our clock, or expired just now, still counts.
+CLOCK_LEEWAY_SECONDS = 30
 NOT_SIGNED_IN = "Please sign in to do this."
 EXPIRED = "Your sign-in has expired or isn't valid. Please sign in again."
 
@@ -36,7 +39,13 @@ def email_in(token: str) -> str:
     """The email address in a valid token, or answer 401."""
     try:
         key = keys().get_signing_key_from_jwt(token)
-        claims = jwt.decode(token, key.key, algorithms=ALGORITHMS, audience=AUDIENCE)
+        claims = jwt.decode(
+            token,
+            key.key,
+            algorithms=ALGORITHMS,
+            audience=AUDIENCE,
+            leeway=CLOCK_LEEWAY_SECONDS,
+        )
     except jwt.PyJWTError as error:
         raise HTTPException(401, EXPIRED) from error
     return claims["email"]

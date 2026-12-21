@@ -27,9 +27,10 @@ class Keys:
         return SimpleNamespace(key=KEY.public_key())
 
 
-def token(email: str, key=KEY, expires_in: int = 3600) -> str:
-    """A token as Supabase Auth signs it for a signed-in user."""
-    now = int(time.time())
+def token(email: str, key=KEY, expires_in: int = 3600, clock_ahead: int = 0) -> str:
+    """A token as Supabase Auth signs it for a signed-in user, by a clock
+    clock_ahead seconds ahead of ours."""
+    now = int(time.time()) + clock_ahead
     claims = {
         "sub": email,
         "email": email,
