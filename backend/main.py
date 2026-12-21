@@ -2,12 +2,11 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, Self
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
-from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
+from sqlalchemy import Connection, Table, insert, select, update
 
 from backend import (
     agent_service,
@@ -15,11 +14,21 @@ from backend import (
     db,
     documents,
     evaluations,
+    improvement,
     judge,
     payout,
-    scoring,
+    rounds,
     settings,
     versions,
+)
+from backend.reports import (
+    claim_from,
+    evaluation_report,
+    find_run,
+    found,
+    now,
+    run_claims,
+    seconds_between,
 )
 
 Database = Annotated[Connection, Depends(db.database, scope="function")]
@@ -47,16 +56,6 @@ SUMMARY = (
 )
 HANDLER = ("handler_id", "name", "role", "can_approve_over_limit")
 SIGNED_IN = [Depends(auth.signed_in)]
-RUN_CLAIM = (
-    "claim_id",
-    "customer_name",
-    "status",
-    "decision",
-    "payout",
-    "paid_amount",
-)
-# The judge's grade on each of an evaluation's copies.
-GRADED = ("grade", "letter", "same_grounds", "same_section", "judge_cost")
 
 
 @asynccontextmanager
@@ -66,19 +65,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="UnderCover", lifespan=lifespan)
-
-
-def found[Row](row: Row | None, name: str) -> Row:
-    """Return the row, or answer 404 if there is none."""
-    if row is None:
-        raise HTTPException(404, f"{name} not found")
-    return row
-
-
-def claim_from(row: RowMapping) -> dict[str, Any]:
-    """Merge a claim's record with where it stands."""
-    fields = dict(row)
-    return fields.pop("record") | fields
+app.include_router(rounds.router)
 
 
 def find_claim(connection: Connection, claim_id: str) -> dict[str, Any]:
@@ -94,19 +81,9 @@ def find_record(connection: Connection, table: Table, key: str, name: str) -> An
     return found(row.scalar_one_or_none(), f"{name} {key}")
 
 
-def find_run(connection: Connection, run_id: str) -> dict[str, Any]:
-    """Return one dispatch or evaluation."""
-    row = connection.execute(select(db.runs).where(db.runs.c.run_id == run_id))
-    return dict(found(row.mappings().first(), f"Run {run_id}"))
-
-
 def refuse(message: str) -> HTTPException:
     """An answer for an operation the claim's state doesn't allow."""
     return HTTPException(409, message)
-
-
-def now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def money(amount: float) -> str:
@@ -177,6 +154,8 @@ class NewDispatch(NewRun):
 class NewEvaluation(NewRun):
     claim_set: evaluations.ClaimSet
     tiny: bool
+    # The round of improvement the evaluation belongs to, or None.
+    round_id: str | None
 
 
 class DispatchStart(BaseModel):
@@ -343,7 +322,7 @@ def change_settings(
 @app.get("/api/configuration/versions", operation_id="list_versions")
 def list_versions(connection: Database) -> list[dict[str, Any]]:
     """List the claim agent's configuration versions, newest first, with their diffs."""
-    return versions.configurations(connection, {})
+    return versions.configurations(connection, improvement.all_scores(connection))
 
 
 @app.get("/api/configuration/versions/{number}/agent", operation_id="get_agent_version")
@@ -386,6 +365,10 @@ def start_claim(claim_id: str, start: Start, connection: Database) -> dict[str, 
     claim = find_claim(connection, claim_id)
     if claim["status"] not in {"waiting", "in_progress", "left_for_handler"}:
         raise refuse(f"{claim_id} is {STATES[claim['status']]}, so it can't be started")
+    if claim["evaluation_id"] and (
+        refusal := round_refuses(connection, claim["evaluation_id"])
+    ):
+        raise refuse(refusal)
     if claim["decision"] is not None:
         raise refuse(f"{claim_id} already has a decision, so it can't be started")
     if claim["status"] == "in_progress" and claim["thread_id"] == start.thread_id:
@@ -569,59 +552,6 @@ def sign_off_claim(
     return find_claim(connection, claim_id)
 
 
-def seconds_between(started_at: str, finished_at: str | None) -> float:
-    """The seconds from a start until a finish, or until now if there's none yet."""
-    finished = datetime.fromisoformat(finished_at or now())
-    return (finished - datetime.fromisoformat(started_at)).total_seconds()
-
-
-def sums_by_claim(
-    connection: Connection, table: Table, run_id: str, *columns: Any
-) -> dict[str, Any]:
-    """Sum the model calls or work times of each claim in a run."""
-    rows = connection.execute(
-        select(table.c.claim_id, *columns)
-        .where(table.c.run_id == run_id)
-        .group_by(table.c.claim_id)
-    )
-    return {row[0]: row[1:] for row in rows}
-
-
-def run_claims(
-    connection: Connection, run_id: str, fields: tuple[str, ...] = RUN_CLAIM
-) -> list[dict[str, Any]]:
-    """A run's claims in order, each with its cost, its first start and its time in
-    this run alone."""
-    costs = sums_by_claim(
-        connection, db.model_calls, run_id, func.sum(db.model_calls.c.cost)
-    )
-    times = sums_by_claim(
-        connection,
-        db.work_times,
-        run_id,
-        func.min(db.work_times.c.started_at),
-        func.sum(db.work_times.c.seconds),
-    )
-    rows = connection.execute(
-        db.queue.join(db.run_claims, db.run_claims.c.claim_id == db.claims.c.claim_id)
-        .add_columns(*(db.run_claims.c[name] for name in GRADED))
-        .where(db.run_claims.c.run_id == run_id)
-        .order_by(db.run_claims.c.position)
-    ).mappings()
-    claims = []
-    for claim in map(claim_from, rows):
-        started_at, seconds = times.get(claim["claim_id"], (None, 0.0))
-        claims.append(
-            {key: claim[key] for key in fields}
-            | {
-                "started_at": started_at,
-                "seconds": seconds,
-                "cost": costs.get(claim["claim_id"], (0.0,))[0],
-            }
-        )
-    return claims
-
-
 def summary(claims: list[dict[str, Any]]) -> dict[str, Any]:
     """What a run came to, from the records: its decisions, the payouts waiting for a
     sign-off, and the claims left for a handler or still in progress."""
@@ -725,8 +655,15 @@ def get_latest_dispatch(connection: Database) -> dict[str, Any] | None:
 @app.post("/api/evaluations", operation_id="create_evaluation")
 def create_evaluation(new: NewEvaluation, connection: Database) -> dict[str, Any]:
     """Record an evaluation and make its copies of the set's claims, by their ids."""
+    if new.round_id:
+        rounds.open_round(connection, new.round_id)
     number = record_run(
-        connection, "evaluation", new, claim_set=new.claim_set, tiny=new.tiny
+        connection,
+        "evaluation",
+        new,
+        claim_set=new.claim_set,
+        tiny=new.tiny,
+        round_id=new.round_id,
     )
     claim_ids = evaluations.copy_claims(
         connection, new.run_id, number, new.claim_set, new.tiny
@@ -743,39 +680,6 @@ def create_evaluation(new: NewEvaluation, connection: Database) -> dict[str, Any
 def start_evaluation(start: EvaluationStart) -> dict[str, Any]:
     """Ask the agent's service to start an evaluation of a set, or of its tiny five."""
     return agent_service.start("evaluation", "/evaluations", start.model_dump())
-
-
-def scored_claims(connection: Connection, run: dict[str, Any]) -> list[dict[str, Any]]:
-    """An evaluation's copies, each beside the handler's decision on its claim and
-    scored against it."""
-    expected = evaluations.handlers_decisions(
-        connection, run["run_id"], run["claim_set"]
-    )
-    claims = []
-    fields = (*RUN_CLAIM, "reasons", "policy_section", *GRADED)
-    for claim in run_claims(connection, run["run_id"], fields):
-        handler = expected[claim["claim_id"]]
-        claims.append(
-            claim
-            | {
-                "copied_from": handler["copied_from"],
-                "handler_decision": handler["decision"],
-                "handler_payout": handler["payout"],
-            }
-            | scoring.score(claim, handler)
-        )
-    return claims
-
-
-def evaluation_report(connection: Connection, run: dict[str, Any]) -> dict[str, Any]:
-    """An evaluation with its scored copies, its time and, once it has ended, its
-    measures."""
-    claims = scored_claims(connection, run)
-    return run | {
-        "claims": claims,
-        "seconds": seconds_between(run["started_at"], run["finished_at"]),
-        "measures": None if run["status"] == "running" else scoring.measures(claims),
-    }
 
 
 @app.get("/api/evaluations", operation_id="list_evaluations")
@@ -816,7 +720,7 @@ def get_run_version(run_id: str, connection: Database) -> dict[str, Any]:
 
 @app.post("/api/runs/stop-running", operation_id="stop_running_runs")
 def stop_running_runs(connection: Database) -> list[str]:
-    """Mark every dispatch or evaluation still running as stopped, and list them."""
+    """Mark every dispatch, evaluation or round still running as stopped."""
     running = connection.execute(
         select(db.runs.c.run_id).where(db.runs.c.status == "running")
     ).scalars()
@@ -826,7 +730,13 @@ def stop_running_runs(connection: Database) -> list[str]:
         .where(db.runs.c.run_id.in_(run_ids))
         .values(status="stopped", finished_at=now())
     )
-    return run_ids
+    return run_ids + rounds.stop_running_rounds(connection)
+
+
+def round_refuses(connection: Connection, run_id: str) -> str | None:
+    """Why a copy in a round's evaluation can't start, if it can't."""
+    run = find_run(connection, run_id)
+    return run["round_id"] and rounds.refuses_claims(connection, run["round_id"])
 
 
 def running(connection: Connection, run_id: str) -> dict[str, Any]:
@@ -851,7 +761,7 @@ def finish_run(run_id: str, end: RunEnd) -> dict[str, Any]:
         )
     grades = judge.grade_all(to_grade)
     with db.engine().begin() as connection:
-        running(connection, run_id)
+        run = running(connection, run_id)
         for claim_id, grade in grades.items():
             if grade is not None:
                 connection.execute(
@@ -862,9 +772,14 @@ def finish_run(run_id: str, end: RunEnd) -> dict[str, Any]:
                     )
                     .values(**grade)
                 )
+        # A round's evaluation that was stopped, or ran out of money, partway
+        # through didn't run every copy, so it hasn't finished.
+        status = end.status
+        if run["round_id"] and rounds.refuses_claims(connection, run["round_id"]):
+            status = "stopped"
         connection.execute(
             update(db.runs)
             .where(db.runs.c.run_id == run_id)
-            .values(status=end.status, finished_at=now())
+            .values(status=status, finished_at=now())
         )
         return find_run(connection, run_id)

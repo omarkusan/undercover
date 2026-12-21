@@ -28,6 +28,7 @@ class Dispatch(TypedDict):
     claim_set: str | None
     tiny: bool
     version: int | None
+    round_id: str | None
     claims: list[str]
     lines: Annotated[list[str], operator.add]
 
@@ -57,7 +58,12 @@ def list_claims(state: Dispatch) -> dict[str, Any]:
     with tools.backend() as client:
         response = client.post(
             "/api/evaluations",
-            json=run | {"claim_set": state["claim_set"], "tiny": state["tiny"]},
+            json=run
+            | {
+                "claim_set": state["claim_set"],
+                "tiny": state["tiny"],
+                "round_id": state["round_id"],
+            },
         )
     return {"claims": response.raise_for_status().json()["claim_ids"]}
 
@@ -156,7 +162,7 @@ def build() -> CompiledStateGraph[Any, Any]:
 def dispatch(run_id: str, n: int) -> list[str]:
     """Work every claim in progress and every waiting claim, n at once, and return
     each claim's line."""
-    return run(run_id, n, None, tiny=False)
+    return run(starting(run_id, n, None, tiny=False))
 
 
 def evaluate(
@@ -165,26 +171,37 @@ def evaluate(
     """Work copies of a labelled set's claims, or of its five tiny ones, n at once,
     on a version of the configuration or the current one, and return each copy's
     line."""
-    return run(run_id, n, claim_set, tiny, version)
+    start = starting(run_id, n, claim_set, tiny)
+    start["version"] = version
+    return run(start)
 
 
-def run(
-    run_id: str,
-    n: int,
-    claim_set: str | None,
-    tiny: bool,
-    version: int | None = None,
+def evaluate_for_round(
+    run_id: str, n: int, claim_set: str, version: int, round_id: str
 ) -> list[str]:
-    """Run the dispatcher. If it fails itself, the run is marked stopped."""
-    start = Dispatch(
+    """Work copies of a whole labelled set n at once on a version, as one of a
+    round's evaluations, and return each copy's line."""
+    start = starting(run_id, n, claim_set, tiny=False)
+    start["version"], start["round_id"] = version, round_id
+    return run(start)
+
+
+def starting(run_id: str, n: int, claim_set: str | None, tiny: bool) -> Dispatch:
+    return Dispatch(
         run_id=run_id,
         max_concurrency=n,
         claim_set=claim_set,
         tiny=tiny,
-        version=version,
+        version=None,
+        round_id=None,
         claims=[],
         lines=[],
     )
+
+
+def run(start: Dispatch) -> list[str]:
+    """Run the dispatcher. If it fails itself, the run is marked stopped."""
+    run_id, n = start["run_id"], start["max_concurrency"]
     try:
         result = build().invoke(start, {"max_concurrency": n})
     except Exception as error:

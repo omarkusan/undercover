@@ -57,7 +57,7 @@ it("allows only 1 to 25 claim agents", () => {
 
 it("shows a refusal while another run is going", async () => {
   const detail =
-    "dispatch-1a2b3c4d is running. Another dispatch or evaluation can start when it ends.";
+    "dispatch-1a2b3c4d is running. Another dispatch, evaluation or round can start when it ends.";
   stubApi({ [START]: new Reply(409, { detail }) });
   render(<DispatchPanel />);
   fireEvent.click(button());

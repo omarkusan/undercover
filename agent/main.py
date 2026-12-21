@@ -4,6 +4,7 @@ where it got to."""
 import json
 import os
 import threading
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
@@ -24,6 +25,9 @@ from agent import graph, tools
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 MODEL_TIMEOUT = 60
 NO_REASONING_EFFORT = "default"
+
+# The round of improvement whose evaluation is being worked, for the claims' tags.
+round_tag: ContextVar[str | None] = ContextVar("round_tag", default=None)
 
 # The claims this process is working, so no claim is worked twice at once.
 working: set[str] = set()
@@ -66,8 +70,9 @@ def now() -> datetime:
 
 
 def tags(run_id: str | None) -> list[str]:
-    """The claim's tags in Langfuse: the id of its dispatch or evaluation."""
-    return [run_id] if run_id else []
+    """The claim's tags in Langfuse: the id of its dispatch or evaluation, and of
+    the round the evaluation belongs to."""
+    return [tag for tag in (run_id, round_tag.get()) if tag]
 
 
 def tracing(claim_id: str, thread_id: str, run_id: str | None) -> RunnableConfig:

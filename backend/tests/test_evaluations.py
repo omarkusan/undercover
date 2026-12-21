@@ -35,6 +35,7 @@ def create(client, claim_set="evaluation", tiny=False, run_id="evaluation-1"):
             "config_version": 1,
             "claim_set": claim_set,
             "tiny": tiny,
+            "round_id": None,
         },
     )
 

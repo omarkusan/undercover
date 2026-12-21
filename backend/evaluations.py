@@ -118,6 +118,38 @@ def for_the_judge(
     }
 
 
+def handlers_reasons(connection: Connection, run_id: str) -> dict[str, dict[str, Any]]:
+    """The handler's decision, payout, reason and reference on the claim each copy
+    in an evaluation was made from, by the copy's id, for the improver's view. Only
+    the evaluation set's: the held-out set's reasons never leave the backend."""
+    decisions = db.handler_decisions.c
+    copies = db.run_claims.c
+    rows = connection.execute(
+        select(
+            copies.claim_id,
+            decisions.decision,
+            decisions.payout,
+            decisions.reason,
+            decisions.reference,
+        )
+        .join(
+            db.handler_decisions,
+            (decisions.claim_id == copies.copied_from)
+            & (decisions.claim_set == "evaluation"),
+        )
+        .where(copies.run_id == run_id)
+    ).mappings()
+    return {
+        row["claim_id"]: {
+            "decision": row["decision"],
+            "payout": row["payout"],
+            "reason": row["reason"],
+            "reference": row["reference"],
+        }
+        for row in rows
+    }
+
+
 def handlers_decisions(
     connection: Connection, run_id: str, claim_set: ClaimSet
 ) -> dict[str, dict[str, Any]]:

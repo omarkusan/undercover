@@ -7,7 +7,7 @@ from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field
 
@@ -44,6 +44,16 @@ class PerClaimModel(StubModel):
     def next_reply(self, messages):
         claim_id = messages[1].text.removeprefix("Decide claim ").rstrip(".")
         return next(self.scripts[claim_id])
+
+
+class DeclinesEveryClaim(StubModel):
+    """A stub claim agent that declines whichever claim it's given, straight away."""
+
+    def next_reply(self, messages):
+        if isinstance(messages[-1], ToolMessage):
+            return AIMessage(content="Decided.")
+        claim_id = messages[1].text.removeprefix("Decide claim ").rstrip(".")
+        return decision("decline", 0.0, claim_id)
 
 
 def per_claim(**scripts):

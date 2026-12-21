@@ -102,7 +102,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "undercover.db"))
     db.setup()
     monkeypatch.setattr(tools, "backend", lambda: TestClient(app))
-    return TestClient(app)
+    # One event loop for the test's own requests, rather than one for each.
+    with TestClient(app) as test_client:
+        yield test_client
 
 
 def recorded_run(client, run_id="dispatch-1"):

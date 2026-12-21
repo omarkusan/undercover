@@ -5,7 +5,9 @@ from backend import db, versions
 LAB_RECIPE_START = "1. Call read_results to see how the current version is doing"
 
 
-def add_version(number, instructions, model="openai/gpt-6-luna", kept=None):
+def add_version(
+    number, instructions, model="openai/gpt-6-luna", kept=None, based_on=None
+):
     with db.engine().begin() as connection:
         connection.execute(
             insert(db.config_versions).values(
@@ -19,6 +21,7 @@ def add_version(number, instructions, model="openai/gpt-6-luna", kept=None):
                 created_at="2026-12-20T10:00:00+00:00",
                 round_id="round-1",
                 kept=kept,
+                based_on=based_on or number - 1,
             )
         )
 
@@ -31,7 +34,7 @@ def test_seeding_makes_version_1_of_the_configuration_and_the_recipe(client):
     assert first["instructions"] == (db.INSTRUCTIONS / "claim.md").read_text()
     assert first["proposed_by"] == "the claims team"
     assert first["approved_by"] is None
-    assert first["scores"] is None
+    assert first["scores"] == {"evaluation": None, "held_out": None}
     assert first["before"] is None
     assert first["diff"] == []
     [recipe] = client.get("/api/recipes").json()

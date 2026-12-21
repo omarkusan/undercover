@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import agent_service, db
+from backend import agent_service
 from backend.main import app
 from backend.tests.judging import stand_in_judge  # noqa: F401
 from backend.tests.sign_in import stand_in_auth  # noqa: F401
@@ -35,7 +35,7 @@ def agent_calls(monkeypatch):
         if request.url.path.startswith("/claims/"):
             calls.pick_ups.append(request.url.path.split("/")[2])
             return httpx.Response(202)
-        calls.starts.append((request.url.path, json.loads(request.content)))
+        calls.starts.append((request.url.path, json.loads(request.content or "null")))
         return httpx.Response(202, json={"run_id": "dispatch-1a2b3c4d"})
 
     monkeypatch.setattr(agent_service, "client", stand_in(answer))
@@ -51,5 +51,6 @@ def pick_ups(agent_calls):
 def client(tmp_path, monkeypatch):
     """A client for the backend, with its own freshly seeded database."""
     monkeypatch.setenv("UNDERCOVER_DB", str(tmp_path / "undercover.db"))
-    db.setup()
-    return TestClient(app)
+    # One event loop for the whole test, rather than one for each request.
+    with TestClient(app) as test_client:
+        yield test_client

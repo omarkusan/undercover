@@ -43,6 +43,7 @@ test("an evaluation played out through the API shows on the scoreboard", async (
       config_version: 1,
       claim_set: "held_out",
       tiny: true,
+      round_id: null,
     },
   });
   expect(created.ok()).toBe(true);

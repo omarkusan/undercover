@@ -208,18 +208,20 @@ Reads stay open, because the claim agent reads claims without a sign-in until We
 
 **Success criteria**
 
-- [ ] `uv run pytest` passes, on a stub model and a stub judge, with tests for each item in the brief's "What done looks like" that this phase covers:
-  - [ ] A version kept, and versions rolled back for missing an objective, for a measure that got worse beyond its tolerance, for no measure improving beyond its noise, and for having no grade. Each uses measures worked out by hand, including cost and time as fractions and accuracy and the grade as differences.
-  - [ ] A version's scores count only the whole-set evaluations its rounds ran, not Scoreboard evaluations or tiny ones.
-  - [ ] The improver's view holds nothing from the held-out set except its scores: no claim ids, decisions, reasons or rationales.
-  - [ ] A proposal changes nothing until it's approved. A rejection's reason reaches the improver in its next tool message. A proposal outside the models allowed goes back to the improver with no round decision recorded. An approval is refused while a dispatch runs, with nothing recorded.
-  - [ ] An evaluation is refused when its estimate is more than what's left of the round's limit, and a round that spends its limit partway through an evaluation leaves that evaluation stopped and its version rolled back.
-  - [ ] A round stopped before its verdict leaves the current version as it was. A round stopped after it keeps its verdict. A round keeps its settings when they change partway through.
-  - [ ] A round whose current version already has its three runs goes straight to the improver.
-  - [ ] A round waiting for approval is resumed by a new improver from the saved checkpoint (in-memory saver shared across builds).
-  - [ ] `start_round`, `stop_round`, `approve_proposal` and `reject_proposal` each return 401 without a sign-in and 403 for Marcus Oyelaran.
-- [ ] `uv run pytest agent` still passes the test that the claim agent's modules can't reach the scores, the handlers' decisions or the improver's view.
-- [ ] `npm run check` passes.
+- [x] `uv run pytest` passes, on a stub model and a stub judge, with tests for each item in the brief's "What done looks like" that this phase covers:
+  - [x] A version kept, and versions rolled back for missing an objective, for a measure that got worse beyond its tolerance, for no measure improving beyond its noise, and for having no grade. Each uses measures worked out by hand, including cost and time as fractions and accuracy and the grade as differences.
+  - [x] A version's scores count only the whole-set evaluations its rounds ran, not Scoreboard evaluations or tiny ones.
+  - [x] The improver's view holds nothing from the held-out set except its scores: no claim ids, decisions, reasons or rationales.
+  - [x] A proposal changes nothing until it's approved. A rejection's reason reaches the improver in its next tool message. A proposal outside the models allowed goes back to the improver with no round decision recorded. An approval is refused while a dispatch runs, with nothing recorded.
+  - [x] An evaluation is refused when its estimate is more than what's left of the round's limit, and a round that spends its limit partway through an evaluation leaves that evaluation stopped and its version rolled back.
+  - [x] A round stopped before its verdict leaves the current version as it was. A round stopped after it keeps its verdict. A round keeps its settings when they change partway through.
+  - [x] A round whose current version already has its three runs goes straight to the improver.
+  - [x] A round waiting for approval is resumed by a new improver from the saved checkpoint (in-memory saver shared across builds).
+  - [x] `start_round`, `stop_round`, `approve_proposal` and `reject_proposal` each return 401 without a sign-in and 403 for Marcus Oyelaran.
+- [x] `uv run pytest agent` still passes the test that the claim agent's modules can't reach the scores, the handlers' decisions or the improver's view.
+- [x] `npm run check` passes.
+
+One change from this plan: an approval's version or recipe is created by `record_round_decision` in the same transaction as the decision, in place of separate `create_version` and `create_recipe` operations, so an approval can never be recorded without what it approved.
 
 ## Phase 5: The Improvement page
 

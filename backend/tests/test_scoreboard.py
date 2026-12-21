@@ -14,6 +14,7 @@ def create(client, run_id="evaluation-1", claim_set="evaluation", tiny=True):
             "config_version": 1,
             "claim_set": claim_set,
             "tiny": tiny,
+            "round_id": None,
         },
     )
     return response.json()["claim_ids"]

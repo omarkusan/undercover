@@ -254,7 +254,8 @@ def test_a_second_start_is_refused_while_a_dispatch_runs(client, queue, monkeypa
     second = agent.post("/dispatches", json={"max_concurrency": 3})
     assert second.status_code == 409
     assert second.json()["detail"] == (
-        f"{run_id} is running. Another dispatch or evaluation can start when it ends."
+        f"{run_id} is running. Another dispatch, evaluation or round"
+        " can start when it ends."
     )
     release.set()
     service.running[-1].done.result()

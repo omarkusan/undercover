@@ -71,6 +71,12 @@ def find(connection: Connection, table: Table, number: int) -> dict[str, Any]:
     return dict(found)
 
 
+def next_number(connection: Connection, table: Table) -> int:
+    """The number the next version of the configuration or the recipe takes."""
+    newest = connection.execute(select(func.max(table.c.number))).scalar_one()
+    return (newest or 0) + 1
+
+
 def for_the_agent(connection: Connection, number: int) -> dict[str, Any]:
     """A version as the claim agent receives it: its instructions, ending with the
     contents of the wording and the manual, its model and its reasoning effort."""
@@ -93,8 +99,11 @@ def configurations(
     ).mappings()
     names = handler_names(connection)
     current = current_number(connection)
-    listed, before = [], None
+    by_number: dict[int, dict[str, Any]] = {}
+    listed = []
     for version in map(dict, rows):
+        by_number[version["number"]] = version
+        before = by_number.get(version["based_on"])
         listed.append(
             version
             | {
@@ -112,7 +121,6 @@ def configurations(
                 else [],
             }
         )
-        before = version
     return listed[::-1]
 
 

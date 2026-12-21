@@ -127,6 +127,8 @@ runs = Table(
     Column("config_version", Integer, nullable=False),
     Column("claim_set", Text),
     Column("tiny", Boolean),
+    # The round of improvement an evaluation belongs to, if any.
+    Column("round_id", Text),
     Column("started_at", Text, nullable=False),
     Column("finished_at", Text),
 )
@@ -160,6 +162,8 @@ config_versions = Table(
     Column("created_at", Text, nullable=False),
     Column("round_id", Text),
     Column("kept", Boolean),
+    # The version a proposal changed, which its diff is from.
+    Column("based_on", Integer),
 )
 recipe_versions = Table(
     "recipe_versions",
@@ -187,6 +191,54 @@ setting_changes = Table(
     Column("new_value", JSON, nullable=False),
     Column("handler_id", Text, nullable=False),
     Column("changed_at", Text, nullable=False),
+)
+
+# Rounds of improvement. A round is running, waiting for a handler, finished or
+# stopped, and its stage says where it has got to. It keeps a copy of the
+# settings as they stood when it started.
+rounds = Table(
+    "rounds",
+    metadata,
+    Column("number", Integer, primary_key=True, autoincrement=True),
+    Column("round_id", Text, nullable=False, unique=True),
+    Column("thread_id", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("stage", Text, nullable=False),
+    Column("progress", Integer),
+    Column("recipe_version", Integer, nullable=False),
+    Column("settings", JSON, nullable=False),
+    Column("started_by", Text, nullable=False),
+    Column("current_version", Integer, nullable=False),
+    Column("version_tried", Integer),
+    Column("held_out_before", JSON),
+    Column("held_out_after", JSON),
+    Column("kept", Boolean),
+    Column("why", Text),
+    # The proposal waiting for a handler, as the improver made it.
+    Column("proposal", JSON),
+    Column("started_at", Text, nullable=False),
+    Column("finished_at", Text),
+)
+round_decisions = Table(
+    "round_decisions",
+    metadata,
+    Column("decision_id", Integer, primary_key=True, autoincrement=True),
+    Column("round_id", Text, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("decision", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("handler_id", Text, nullable=False),
+    Column("decided_at", Text, nullable=False),
+)
+improver_calls = Table(
+    "improver_calls",
+    metadata,
+    Column("call_id", Integer, primary_key=True, autoincrement=True),
+    Column("round_id", Text, nullable=False),
+    Column("input_tokens", Integer, nullable=False),
+    Column("output_tokens", Integer, nullable=False),
+    Column("cost", Float, nullable=False),
+    Column("called_at", Text, nullable=False),
 )
 
 # The answer key, which only seeding and the evaluations read. No claim
