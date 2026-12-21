@@ -149,6 +149,14 @@ def test_an_approved_change_is_tried_but_not_current(client):
         "approve",
         "Dana Whitfield",
     )
+    [listed] = client.get("/api/rounds").json()
+    assert listed["tried"] == {
+        "model": CHANGE["model"],
+        "reasoning_effort": CHANGE["reasoning_effort"],
+        "reason": CHANGE["reason"],
+    }
+    assert listed["decisions"] == round_["decisions"]
+    assert listed["started_by"] == "Dana Whitfield"
 
 
 def test_a_rejection_is_recorded_with_its_reason_and_saves_nothing(client):

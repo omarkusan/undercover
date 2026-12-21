@@ -5,7 +5,8 @@ import { defineConfig } from "@playwright/test";
 // the dev servers or their data, even when the shell has DATABASE_URL. The
 // backend tells a stand-in for the agent's service about each sign-off, its judge
 // calls a stand-in for OpenRouter's Decisions endpoint, and handlers sign in to a
-// stand-in for Supabase Auth.
+// stand-in for Supabase Auth. The round of improvement runs last, as it gives
+// version 1 scores and adds version 2, which the other tests expect not to have.
 const backend = "http://127.0.0.1:8001";
 const dashboard = "http://localhost:5174";
 export const agentStandIn = "http://127.0.0.1:8003";
@@ -17,6 +18,14 @@ export default defineConfig({
   outputDir: "e2e/test-results",
   reporter: "list",
   use: { baseURL: dashboard },
+  projects: [
+    { name: "pages", testIgnore: /improvement\.spec\.ts/ },
+    {
+      name: "improvement",
+      testMatch: /improvement\.spec\.ts/,
+      dependencies: ["pages"],
+    },
+  ],
   webServer: [
     {
       command:

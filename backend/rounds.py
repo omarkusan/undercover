@@ -160,10 +160,30 @@ def refuses_claims(connection: Connection, round_id: str) -> str | None:
 
 
 def report(connection: Connection, round_: dict[str, Any]) -> dict[str, Any]:
-    """A round as the dashboard shows it, with what it has spent."""
+    """A round as the dashboard shows it: the version it tried with the
+    improver's reason, who approved or rejected what and when, the proposal
+    waiting and what it has spent."""
     names = versions.handler_names(connection)
+    tried = round_["version_tried"]
+    version = tried and versions.find(connection, db.config_versions, tried)
+    decisions = connection.execute(
+        select(db.round_decisions)
+        .where(db.round_decisions.c.round_id == round_["round_id"])
+        .order_by(db.round_decisions.c.decision_id)
+    ).mappings()
     return round_ | {
         "started_by": names.get(round_["started_by"], round_["started_by"]),
+        "tried": version
+        and {
+            "model": version["model"],
+            "reasoning_effort": version["reasoning_effort"],
+            "reason": version["reason"],
+        },
+        "proposal": proposal_view(connection, round_),
+        "decisions": [
+            dict(decision) | {"handler": names.get(decision["handler_id"])}
+            for decision in decisions
+        ],
         "spent": improvement.spent(connection, round_["round_id"]),
         "spending_limit": round_["settings"]["round_spending_limit"],
     }
@@ -198,7 +218,7 @@ def proposal_view(
 
 @router.get("/api/rounds", operation_id="list_rounds")
 def list_rounds(connection: Database) -> list[dict[str, Any]]:
-    """List the rounds of improvement, newest first, with what each has spent."""
+    """List the rounds of improvement, newest first, with their decisions and cost."""
     rows = connection.execute(
         select(db.rounds).order_by(db.rounds.c.number.desc())
     ).mappings()
@@ -207,30 +227,16 @@ def list_rounds(connection: Database) -> list[dict[str, Any]]:
 
 @router.get("/api/rounds/{round_id}", operation_id="get_round")
 def get_round(round_id: str, connection: Database) -> dict[str, Any]:
-    """Get a round with its evaluations, its decisions and the proposal waiting."""
+    """Get a round as it's listed, with its evaluations and their measures."""
     round_ = find_round(connection, round_id)
-    names = versions.handler_names(connection)
-    decisions = connection.execute(
-        select(db.round_decisions)
-        .where(db.round_decisions.c.round_id == round_id)
-        .order_by(db.round_decisions.c.decision_id)
-    ).mappings()
     runs = connection.execute(
         select(db.runs).where(db.runs.c.round_id == round_id).order_by(db.runs.c.number)
     ).mappings()
     return report(connection, round_) | {
-        "proposal": proposal_view(connection, round_),
-        "decisions": [
-            dict(decision) | {"handler": names.get(decision["handler_id"])}
-            for decision in decisions
-        ],
         "evaluations": [
-            {
-                key: value
-                for key, value in evaluation_report(connection, dict(run)).items()
-                if key != "claims"
-            }
-            for run in runs
+            {key: value for key, value in report.items() if key != "claims"}
+            | {"claim_count": len(report["claims"])}
+            for report in (evaluation_report(connection, dict(run)) for run in runs)
         ],
     }
 

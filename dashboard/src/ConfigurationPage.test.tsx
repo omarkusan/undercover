@@ -86,6 +86,9 @@ it("shows what a version changed from the one before", async () => {
   ).toBe("diff-added");
   expect(diff.getByText("1 unchanged line")).toBeDefined();
   expect(detail.getByText("1 line added, 0 lines removed")).toBeDefined();
+  expect(
+    detail.getByRole("link", { name: "round-1a2b3c4d" }).getAttribute("href"),
+  ).toBe("#/improvement/round-1a2b3c4d");
 });
 
 it("opens a version from its link, and its instructions as the agent gets them", async () => {

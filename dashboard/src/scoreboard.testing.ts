@@ -2,6 +2,7 @@ import type { Evaluation, EvaluationSummary, ScoredClaim } from "./api";
 
 export const finishedSummary: EvaluationSummary = {
   run_id: "evaluation-1a2b3c4d",
+  round_id: null,
   number: 4,
   kind: "evaluation",
   status: "finished",

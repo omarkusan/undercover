@@ -7,7 +7,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
-import { firstVersion, secondVersion, settings } from "./configuration.testing";
+import {
+  firstRecipe,
+  firstVersion,
+  secondVersion,
+  settings,
+} from "./configuration.testing";
+import { keptDetail, keptRound, stoppedRound } from "./improvement.testing";
 import { evaluation, finishedSummary } from "./scoreboard.testing";
 import { signInAs } from "./supabase.testing";
 import {
@@ -91,6 +97,25 @@ it("follows the address to the configuration, a version and the settings", async
   expect(
     screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current"),
   ).toBe("page");
+});
+
+it("follows the address to the improvement page and a round", async () => {
+  stubApi({
+    "/api/rounds": [stoppedRound, keptRound],
+    "/api/rounds/round-1a2b3c4d": keptDetail,
+    "/api/rounds/round-5e6f7a8b": { ...stoppedRound, evaluations: [] },
+    "/api/configuration/versions": [secondVersion, firstVersion],
+    "/api/recipes": [firstRecipe],
+    "/api/settings": settings,
+  });
+  render(<App />);
+  go("#/improvement");
+  expect(await screen.findByRole("region", { name: "Round 2" })).toBeDefined();
+  const improvement = screen.getByRole("link", { name: "Improvement" });
+  expect(improvement.getAttribute("aria-current")).toBe("page");
+  go("#/improvement/round-1a2b3c4d");
+  expect(await screen.findByRole("region", { name: "Round 1" })).toBeDefined();
+  expect(improvement.getAttribute("aria-current")).toBe("page");
 });
 
 it("follows the address to the scoreboard and an evaluation", async () => {

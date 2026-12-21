@@ -1,4 +1,5 @@
 from concurrent.futures import wait
+from typing import Self
 
 import httpx
 import pytest
@@ -89,10 +90,22 @@ def pick_ups(monkeypatch):
     return claims
 
 
+class RunningService(TestClient):
+    """The agent's service as the backend reaches it: already started, so opening
+    a client for a request doesn't start it again. Starting it marks every round
+    still running as stopped, which could stop a round the request just resumed."""
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+
 @pytest.fixture
 def agent_service(monkeypatch):
     """The backend tells the agent's own service about each sign-off."""
-    monkeypatch.setattr(service_client, "client", lambda: TestClient(service.app))
+    monkeypatch.setattr(service_client, "client", lambda: RunningService(service.app))
     return TestClient(service.app)
 
 

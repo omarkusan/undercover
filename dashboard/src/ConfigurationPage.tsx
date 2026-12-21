@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { api, type ConfigVersion } from "./api";
 import { Diff } from "./Diff";
+import { ModelChange } from "./ModelChange";
 import { dateTime, gradeScore, percent, words } from "./format";
 import { Empty, Loading, PageHeader, Problem } from "./Page";
 import { Chip, type Tone } from "./StatusChip";
@@ -41,12 +42,6 @@ function AgentInstructions({ number }: Readonly<{ number: number }>) {
 function VersionDetail({ version }: Readonly<{ version: ConfigVersion }>) {
   const [showInstructions, setShowInstructions] = useState(false);
   const { before } = version;
-  const levers = before
-    ? [
-        ["Model", before.model, version.model],
-        ["Reasoning effort", before.reasoning_effort, version.reasoning_effort],
-      ]
-    : [];
 
   return (
     <section className="panel" aria-labelledby="version-detail">
@@ -71,7 +66,9 @@ function VersionDetail({ version }: Readonly<{ version: ConfigVersion }>) {
           <div>
             <dt>Round</dt>
             <dd className="mono">
-              <a href="#/improvement">{version.round_id}</a>
+              <a href={`#/improvement/${version.round_id}`}>
+                {version.round_id}
+              </a>
             </dd>
           </div>
         )}
@@ -81,24 +78,7 @@ function VersionDetail({ version }: Readonly<{ version: ConfigVersion }>) {
       {before ? (
         <>
           <h3>What changed from version {before.number}</h3>
-          <dl className="facts">
-            {levers.map(([name, was, now]) => (
-              <div key={name}>
-                <dt>{name}</dt>
-                <dd className="mono">
-                  {was === now ? (
-                    <>
-                      {now} <span className="muted">(no change)</span>
-                    </>
-                  ) : (
-                    <>
-                      {was} → {now}
-                    </>
-                  )}
-                </dd>
-              </div>
-            ))}
-          </dl>
+          <ModelChange before={before} after={version} />
           <Diff
             lines={version.diff}
             label={`Changes to the instructions in version ${String(version.number)}`}
@@ -197,6 +177,7 @@ export function ConfigurationPage({
                     Held-out grade
                   </th>
                   <th scope="col">Approved by</th>
+                  <th scope="col">Round</th>
                   <th scope="col">Created</th>
                 </tr>
               </thead>
@@ -223,6 +204,15 @@ export function ConfigurationPage({
                       <HeldOut version={version} measure="grade" />
                     </td>
                     <td>{version.approved_by ?? "Set up with the records"}</td>
+                    <td className="mono">
+                      {version.round_id ? (
+                        <a href={`#/improvement/${version.round_id}`}>
+                          {version.round_id}
+                        </a>
+                      ) : (
+                        <span className="muted">None</span>
+                      )}
+                    </td>
                     <td className="mono">{dateTime(version.created_at)}</td>
                   </tr>
                 ))}

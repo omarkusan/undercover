@@ -3,6 +3,7 @@ import { api, Refusal } from "./api";
 import { ClaimPage } from "./ClaimPage";
 import { EvaluationPage } from "./EvaluationPage";
 import { ConfigurationPage } from "./ConfigurationPage";
+import { ImprovementPage } from "./ImprovementPage";
 import { QueuePage } from "./QueuePage";
 import { ScoreboardPage } from "./ScoreboardPage";
 import { SettingsPage } from "./SettingsPage";
@@ -36,6 +37,8 @@ function Page({ hash }: Readonly<{ hash: string }>) {
         selected={version[1] ? Number(version[1]) : undefined}
       />
     );
+  const round = /^#\/improvement(?:\/([\w-]+))?$/.exec(hash);
+  if (round) return <ImprovementPage selected={round[1]} />;
   if (hash === "#/settings") return <SettingsPage />;
   return <QueuePage />;
 }
@@ -43,6 +46,7 @@ function Page({ hash }: Readonly<{ hash: string }>) {
 const SECTIONS = [
   ["#/", "Queue"],
   ["#/scoreboard", "Scoreboard"],
+  ["#/improvement", "Improvement"],
   ["#/configuration", "Configuration"],
   ["#/settings", "Settings"],
 ] as const;

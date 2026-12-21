@@ -239,10 +239,16 @@ One change from this plan: an approval's version or recipe is created by `record
 
 **Success criteria**
 
-- [ ] Vitest covers each stage's display, a proposal with its diff and model change, approving and rejecting through the dialog, the disabled controls for a handler who isn't senior, the rounds list, the chart and the recipe versions. Coverage stays at least 80%.
-- [ ] `e2e/improvement.spec.ts` passes. Signed in as Dana, the test starts a round (the stand-in records it) and plays out the round through the API: first evaluations, then a proposal. The page shows the proposal's diff. Dana rejects it with a reason, and the stand-in receives the reason with her id. A second proposal is approved, and the page shows the evaluations and the verdict. Signed in as Marcus, the controls are disabled with the reason.
-- [ ] In the browser, the Improvement page shows its empty state ("No rounds yet", with what starting one does) and the open round's stage, in light and dark mode.
-- [ ] `npm run check` passes.
+- [x] Vitest covers each stage's display, a proposal with its diff and model change, approving and rejecting through the dialog, the disabled controls for a handler who isn't senior, the rounds list, the chart and the recipe versions. Coverage stays at least 80%.
+- [x] `e2e/improvement.spec.ts` passes. Signed in as Dana, the test starts a round (the stand-in records it) and plays out the round through the API: first evaluations, then a proposal. The page shows the proposal's diff. Dana rejects it with a reason, and the stand-in receives the reason with her id. A second proposal is approved, and the page shows the evaluations and the verdict. Signed in as Marcus, the controls are disabled with the reason.
+- [x] In the browser, the Improvement page shows its empty state ("No rounds yet", with what starting one does) and the open round's stage, in light and dark mode.
+- [x] `npm run check` passes.
+
+**Changes from the plan**
+
+- The open round's panel is the round in full, with its stage and proposal added, so each round has one panel; the round shown below the list is the one chosen, or the newest that isn't open.
+- `get_round` gives each of the round's evaluations its claim count, as `list_evaluations` does, so the dashboard reads them with the same type.
+- The browser check used a short Playwright script on scratch servers with the e2e stand-ins for Supabase Auth and the judge, since the Playwright MCP server wouldn't connect. The rounds were played through the API, as the improver would.
 
 ## Phase 6: The look of the whole dashboard, the live runs and the documents
 

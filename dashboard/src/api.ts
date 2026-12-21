@@ -155,6 +155,7 @@ export interface Measures {
 
 interface EvaluationRun {
   run_id: string;
+  round_id: string | null;
   number: number;
   kind: "evaluation";
   status: RunStatus;
@@ -294,6 +295,78 @@ export interface RecipeVersion {
   diff: DiffLine[];
 }
 
+export type RoundStatus = "running" | "waiting" | "finished" | "stopped";
+
+export type RoundStage =
+  | "first_evaluations"
+  | "improver"
+  | "change_waiting"
+  | "evaluations"
+  | "verdict"
+  | "recipe_waiting"
+  | "finished"
+  | "stopped";
+
+export interface ChangeProposal {
+  kind: "change";
+  instructions: string;
+  model: string;
+  reasoning_effort: string;
+  reason: string;
+  before: { number: number; model: string; reasoning_effort: string };
+  /** Whether the model and effort are among the models allowed. */
+  allowed: boolean;
+  diff: DiffLine[];
+}
+
+export interface RecipeProposal {
+  kind: "recipe";
+  recipe: string;
+  reason: string;
+  before: { number: number };
+  diff: DiffLine[];
+}
+
+export interface RoundDecision {
+  decision_id: number;
+  kind: "change" | "recipe";
+  decision: "approve" | "reject";
+  reason: string;
+  handler_id: string;
+  handler: string | null;
+  decided_at: string;
+}
+
+export interface Round {
+  number: number;
+  round_id: string;
+  status: RoundStatus;
+  stage: RoundStage;
+  /** Which of the three evaluations is running, 1, 2 or 3, in a stage of them. */
+  progress: number | null;
+  recipe_version: number;
+  settings: SettingValues;
+  started_by: string;
+  started_at: string;
+  finished_at: string | null;
+  current_version: number;
+  version_tried: number | null;
+  /** The version tried, with the improver's reason for it. */
+  tried: { model: string; reasoning_effort: string; reason: string } | null;
+  held_out_before: VersionScores | null;
+  held_out_after: VersionScores | null;
+  kept: boolean | null;
+  why: string | null;
+  proposal: ChangeProposal | RecipeProposal | null;
+  decisions: RoundDecision[];
+  spent: number;
+  spending_limit: number;
+}
+
+export interface RoundDetail extends Round {
+  evaluations: EvaluationSummary[];
+}
+
 /** An answer from the backend that isn't a success, with its status. */
 export class Refusal extends Error {
   constructor(
@@ -352,6 +425,15 @@ export const api = {
       `/api/configuration/versions/${String(number)}/agent`,
     ),
   recipes: () => request<RecipeVersion[]>("/api/recipes"),
+  rounds: () => request<Round[]>("/api/rounds"),
+  round: (roundId: string) => request<RoundDetail>(`/api/rounds/${roundId}`),
+  startRound: () => post<{ round_id: string }>("/api/rounds/start", {}),
+  stopRound: (roundId: string) =>
+    post<Round>(`/api/rounds/${roundId}/stop`, {}),
+  approveProposal: (roundId: string) =>
+    post<{ round_id: string }>(`/api/rounds/${roundId}/approve`, {}),
+  rejectProposal: (roundId: string, reason: string) =>
+    post<{ round_id: string }>(`/api/rounds/${roundId}/reject`, { reason }),
   latestDispatch: () => request<Dispatch | null>("/api/dispatches/latest"),
   startDispatch: (claimAgents: number) =>
     post<Started>("/api/dispatches/start", { max_concurrency: claimAgents }),
