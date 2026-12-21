@@ -47,8 +47,9 @@ test("a payout over the limit waits for a handler, whose sign-off reaches the ag
     },
   });
   expect(decided.ok()).toBe(true);
-  const overview = page.getByRole("region", { name: "Overview" });
-  await expect(overview).toContainText("Waiting for sign-off");
+  // The claim's status sits beside its title.
+  const status = page.locator(".page-title");
+  await expect(status).toContainText("Waiting for sign-off");
   const decision = page.getByRole("region", { name: "The agent's decision" });
   await expect(decision).toContainText("Approve");
   await expect(decision).toContainText("$1,150.00");
@@ -59,7 +60,7 @@ test("a payout over the limit waits for a handler, whose sign-off reaches the ag
   expect(payment.status()).toBe(409);
 
   await page.getByRole("button", { name: "Sign off $1,150.00" }).click();
-  await expect(overview).toContainText("In progress");
+  await expect(status).toContainText("In progress");
   await expect(decision).toContainText(
     /Signed off by Dana Whitfield on .+\. The agent is picking the claim back up to pay it\./,
   );
@@ -74,7 +75,7 @@ test("a payout over the limit waits for a handler, whose sign-off reaches the ag
     data: { amount: 1150 },
   });
   expect(paid.ok()).toBe(true);
-  await expect(overview).toContainText("Decided");
+  await expect(status).toContainText("Decided");
   await expect(decision).toContainText(/Paid \$1,150\.00 on .+\./);
   await expect(decision).toContainText(/Signed off by Dana Whitfield on .+\./);
 });

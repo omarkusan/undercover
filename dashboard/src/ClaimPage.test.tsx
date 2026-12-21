@@ -22,13 +22,20 @@ function section(name: string) {
   return within(screen.getByRole("region", { name }));
 }
 
+/** The page's title with the claim's status beside it. */
+function title() {
+  const row = screen.getByRole("heading", { level: 1 }).closest(".page-title");
+  if (!(row instanceof HTMLElement)) throw new Error("No title");
+  return within(row);
+}
+
 it("shows the claim in full with the agent's decision", async () => {
   stubApi(claimRoutes(fullClaim, steps));
   renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   expect(
     await screen.findByRole("heading", { name: "CLM-1002" }),
   ).toBeDefined();
-  expect(section("Overview").getByText("Waiting for sign-off")).toBeDefined();
+  expect(title().getByText("Waiting for sign-off")).toBeDefined();
   expect(section("Overview").getByText("Tom Becker")).toBeDefined();
   expect(
     section("The customer's story").getByText(
@@ -265,7 +272,7 @@ it("shows a claim the agent couldn't finish, and what went wrong", async () => {
       "The agent couldn't finish this claim in 2 attempts, so it's left for a handler. Its steps say what went wrong.",
     ),
   ).toBeDefined();
-  expect(section("Overview").getByText("Left for a handler")).toBeDefined();
+  expect(title().getByText("Left for a handler")).toBeDefined();
   const step = within(section("The agent's steps").getAllByRole("listitem")[3]);
   expect(step.getByText("Problem")).toBeDefined();
   expect(step.getByText(problem.text).className).toContain("problem");
@@ -290,7 +297,7 @@ it("says so when the claim can't be loaded", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
   renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   expect((await screen.findByRole("alert")).textContent).toBe(
-    "This claim can't be loaded right now. The page keeps trying.",
+    "This claim can't be loaded right now. Check that the backend is running; the page keeps trying.",
   );
 });
 

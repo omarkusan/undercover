@@ -6,7 +6,7 @@ export function ClaimAgents({
   onChange,
 }: Readonly<{ value: number; onChange: (claimAgents: number) => void }>) {
   return (
-    <>
+    <span className="field-pair">
       <label htmlFor="claim-agents">Claim agents at once</label>
       <input
         id="claim-agents"
@@ -19,6 +19,6 @@ export function ClaimAgents({
           onChange(event.target.valueAsNumber);
         }}
       />
-    </>
+    </span>
   );
 }

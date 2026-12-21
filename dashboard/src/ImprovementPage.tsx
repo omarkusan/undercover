@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, type Round } from "./api";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { cost } from "./format";
+import { money } from "./format";
 import { useHandler } from "./handler";
 import { Empty, Loading, PageHeader, Problem } from "./Page";
 import { RecipeVersions } from "./RecipeVersions";
@@ -86,9 +86,9 @@ function Actions({
         >
           <p>
             The improver works to the settings as they stand now, and the round
-            can spend up to {limit === undefined ? "its limit" : cost(limit)} on
-            the improver, its evaluations and the judge. Nothing changes until
-            you approve it.
+            can spend up to {limit === undefined ? "its limit" : money(limit)}{" "}
+            on the improver, its evaluations and the judge. Nothing changes
+            until you approve it.
           </p>
         </ConfirmDialog>
       )}

@@ -21,8 +21,20 @@ function Reading({ text }: Readonly<{ text: string }>) {
   );
 }
 
+/** The agent's message, with its **bold** shown bold rather than as asterisks. */
+function Message({ text }: Readonly<{ text: string }>) {
+  const parts = text.split(/\*\*(.+?)\*\*/);
+  return (
+    <p className="prose">
+      {parts.map((part, at) =>
+        at % 2 ? <strong key={at}>{part}</strong> : part,
+      )}
+    </p>
+  );
+}
+
 function StepText({ step }: Readonly<{ step: Step }>) {
-  if (step.kind === "message") return <p className="prose">{step.text}</p>;
+  if (step.kind === "message") return <Message text={step.text} />;
   if (step.kind === "problem")
     return <p className="prose problem">{step.text}</p>;
   if (step.kind === "reading") return <Reading text={step.text} />;

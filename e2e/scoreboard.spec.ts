@@ -108,7 +108,7 @@ test("an evaluation played out through the API shows on the scoreboard", async (
     "80%",
     "1.68",
     "$1,200.00",
-    "$0.01",
+    "$0.0100",
     "$0.0001",
     "20s",
   ]) {

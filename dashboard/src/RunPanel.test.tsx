@@ -76,7 +76,7 @@ it("shows a running dispatch with each claim, its cost and its times", async () 
   expect(first.getByText(/^\d{1,2}:\d{2}:01 [AP]M$/)).toBeDefined();
   const second = within(rows[2]);
   expect(second.getByText("In progress")).toBeDefined();
-  expect(second.getByText("$0.00")).toBeDefined();
+  expect(second.getByText("$0.0000")).toBeDefined();
   expect(panel().getByText("Running").className).toBe(
     "status status-in_progress",
   );

@@ -135,6 +135,8 @@ def test_an_approved_change_is_tried_but_not_current(client):
     [tried, first] = client.get("/api/configuration/versions").json()
     assert (tried["number"], tried["kept"], tried["current"]) == (2, None, False)
     assert tried["approved_by"] == "Dana Whitfield"
+    assert (tried["round_id"], tried["round_number"]) == ("round-1", 1)
+    assert first["round_number"] is None
     assert tried["before"]["number"] == 1
     assert current(client) == 1
     round_ = client.get("/api/rounds/round-1").json()

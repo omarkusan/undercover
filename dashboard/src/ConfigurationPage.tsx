@@ -18,6 +18,17 @@ export function VersionChip({ version }: Readonly<{ version: ConfigVersion }>) {
   return <Chip tone={tone}>{label}</Chip>;
 }
 
+/** The round a version came from, named as the Improvement page names it. */
+function RoundLink({ version }: Readonly<{ version: ConfigVersion }>) {
+  return (
+    <a href={`#/improvement/${version.round_id ?? ""}`}>
+      {version.round_number === null
+        ? version.round_id
+        : `Round ${String(version.round_number)}`}
+    </a>
+  );
+}
+
 function HeldOut({
   version,
   measure,
@@ -66,9 +77,7 @@ function VersionDetail({ version }: Readonly<{ version: ConfigVersion }>) {
           <div>
             <dt>Round</dt>
             <dd className="mono">
-              <a href={`#/improvement/${version.round_id}`}>
-                {version.round_id}
-              </a>
+              <RoundLink version={version} />
             </dd>
           </div>
         )}
@@ -203,12 +212,12 @@ export function ConfigurationPage({
                     <td className="number">
                       <HeldOut version={version} measure="grade" />
                     </td>
-                    <td>{version.approved_by ?? "Set up with the records"}</td>
-                    <td className="mono">
+                    <td className="name">
+                      {version.approved_by ?? "Set up with the records"}
+                    </td>
+                    <td className="mono name">
                       {version.round_id ? (
-                        <a href={`#/improvement/${version.round_id}`}>
-                          {version.round_id}
-                        </a>
+                        <RoundLink version={version} />
                       ) : (
                         <span className="muted">None</span>
                       )}

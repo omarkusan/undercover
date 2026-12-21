@@ -32,7 +32,7 @@ export function PolicyPanel({
               <dt>Bought</dt>
               <dd className="mono">{day(policy.purchased_on)}</dd>
             </div>
-            <div>
+            <div className="wide">
               <dt>Trip</dt>
               <dd>
                 {policy.trip.destination},{" "}

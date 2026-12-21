@@ -260,20 +260,28 @@ One change from this plan: an approval's version or recipe is created by `record
 
 **Success criteria**
 
-- [ ] `npm run check` is green with `.env` moved out of the way, then put back.
-- [ ] Vitest and e2e still pass for every existing page, with no change in behavior.
-- [ ] After one `npm run reset`, with `npm run dev` running and the default model, checked with the Playwright MCP server:
-  - [ ] Signed in as Dana Whitfield, I run two rounds from the Improvement page. In the first, I reject the first proposal with a reason, approve the next proposal and approve the rest. Each stage shows on the page as it happens. Afterwards, the rounds show the scores before and after, the verdict and the cost.
-  - [ ] The Configuration page shows the versions and their diffs.
-  - [ ] Through Langfuse's API, each round's improver traces are found in one session.
-  - [ ] I report how far version 1's two held-out runs differed on each measure, beside the noise and tolerance.
-  - [ ] I start a dispatch at N=25 on the current version, and it records that version.
-  - [ ] Signed in as Marcus Oyelaran, a payout waiting for sign-off can't be signed off, and the settings can't be changed: the pages say why, and the API refuses.
-  - [ ] Signed in as Dana Whitfield, the same payout is signed off and paid.
-  - [ ] I report what the live checks spent: under $1 on GPT-6 Luna.
-- [ ] I take screenshots of every page in light and dark mode. A fresh subagent reviews them once, as a senior product designer would, against `docs/BRAND.md` and point 8 of the brief, and I fix what it finds.
-- [ ] The documents above describe the product as it now is.
-- [ ] `npm run check` passes, and I report the results.
+- [x] `npm run check` is green with `.env` moved out of the way, then put back.
+- [x] Vitest and e2e still pass for every existing page, with no change in behavior.
+- [x] After one `npm run reset`, with `npm run dev` running and the default model, checked with the Playwright MCP server:
+  - [x] Signed in as Dana Whitfield, I run two rounds from the Improvement page. In the first, I reject the first proposal with a reason, approve the next proposal and approve the rest. Each stage shows on the page as it happens. Afterwards, the rounds show the scores before and after, the verdict and the cost.
+  - [x] The Configuration page shows the versions and their diffs.
+  - [x] Through Langfuse's API, each round's improver traces are found in one session.
+  - [x] I report how far version 1's two held-out runs differed on each measure, beside the noise and tolerance.
+  - [x] I start a dispatch at N=25 on the current version, and it records that version.
+  - [x] Signed in as Marcus Oyelaran, a payout waiting for sign-off can't be signed off, and the settings can't be changed: the pages say why, and the API refuses.
+  - [x] Signed in as Dana Whitfield, the same payout is signed off and paid.
+  - [x] I report what the live checks spent: under $1 on GPT-6 Luna.
+- [x] I take screenshots of every page in light and dark mode. A fresh subagent reviews them once, as a senior product designer would, against `docs/BRAND.md` and point 8 of the brief, and I fix what it finds.
+- [x] The documents above describe the product as it now is.
+- [x] `npm run check` passes, and I report the results.
+
+**Changes from the plan**
+
+- The live checks ran against a backend on port 8020 and a dashboard on port 5190, started with today's `.env`, because the `npm run dev` already running had started before phase 1 added `VITE_SUPABASE_URL` to `.env`, so its backend couldn't check a sign-in. The agent's service and its calls to the backend were `npm run dev`'s own, on the same Supabase. The browser checks used short Playwright scripts, since the Playwright MCP server wouldn't connect.
+- The first live round showed that each panel refreshing every second piled up requests when Supabase's reads took longer than that, and an approval waited over 30 seconds behind them. Each panel now loads again a second after its last answer, which round 2 and the later checks ran on.
+- Round 1's recipe approval was sent again through the API after the page's first attempt was held up that way; it went through in 2.6 seconds.
+- The design review's fixes: the current page marked apart from the Sign out button, which is now outlined; the agent's bold text shown bold; model costs always to four places; row headers ruled and sized like the rest of a table; names, and a time's AM or PM, kept on one line; the policy's trip on a line of its own; the whole diff shown, with stronger colors in dark mode and colored signs; the Queue's claims under a heading and before the latest dispatch; the Scoreboard's labels kept with their controls; the evaluation's five headline measures larger than the rest; the round's model as a labeled fact; a stronger selected row in dark mode; and the Configuration page naming rounds as "Round 2", for which `list_versions` gives each version its round's number.
+- Two of the review's suggestions weren't taken. The Evaluation page keeps its run id as its title, as the Claim page keeps the claim id, since handlers find runs by id on the Scoreboard and the Improvement page; the set and the start time are on the line below. A diff's caption keeps its counts without the version numbers, which the heading above it already gives.
 
 ## Not in this plan
 

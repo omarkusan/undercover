@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { api, type Claim } from "./api";
 import { DecisionPanel } from "./DecisionPanel";
 import { day, money, words } from "./format";
+import { Loading, PageHeader, Problem } from "./Page";
 import { PolicyPanel } from "./PolicyPanel";
 import { StatusChip } from "./StatusChip";
 import { ReadingsPanel, StepsPanel } from "./StepsPanel";
@@ -10,11 +11,6 @@ import { useData } from "./useData";
 function Overview({ claim }: Readonly<{ claim: Claim }>) {
   return (
     <section className="panel claim-head" aria-label="Overview">
-      <div className="claim-title">
-        <h1 className="mono">{claim.claim_id}</h1>
-        <StatusChip status={claim.status} />
-      </div>
-      <p className="claim-summary">{claim.summary}</p>
       {claim.evaluation_id && (
         <p className="copy-note">
           A copy worked in{" "}
@@ -127,12 +123,19 @@ export function ClaimPage({ claimId }: Readonly<{ claimId: string }>) {
         )}
       </p>
       {failed && (
-        <p role="alert" className="alert">
-          This claim can't be loaded right now. The page keeps trying.
-        </p>
+        <Problem>
+          This claim can't be loaded right now. Check that the backend is
+          running; the page keeps trying.
+        </Problem>
       )}
+      {!claim && !failed && <Loading>Loading the claim</Loading>}
       {claim && (
         <>
+          <PageHeader
+            title={<span className="mono">{claim.claim_id}</span>}
+            status={<StatusChip status={claim.status} />}
+            intro={claim.summary}
+          />
           <Overview claim={claim} />
           <div className="columns">
             <div className="column">

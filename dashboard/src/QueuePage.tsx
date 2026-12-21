@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { DispatchPanel } from "./DispatchPanel";
 import { STATES, day, decisionLabels, money, words } from "./format";
+import { Empty, Loading, PageHeader, Problem } from "./Page";
 import { RunPanel } from "./RunPanel";
 import { StatusChip } from "./StatusChip";
 import { useData } from "./useData";
@@ -10,13 +11,24 @@ export function QueuePage() {
 
   return (
     <>
-      <h1>Claims queue</h1>
+      <PageHeader
+        title="Claims queue"
+        intro="Every claim and where it stands. A dispatch has the claim agents work the waiting claims, and a payout over the approval limit waits here for a senior handler to sign it off."
+      />
       {failed && (
-        <p role="alert" className="alert">
-          The claims can't be loaded right now. The page keeps trying.
-        </p>
+        <Problem>
+          The claims can't be loaded right now. Check that the backend is
+          running; the page keeps trying.
+        </Problem>
       )}
-      {claims && (
+      {!claims && !failed && <Loading>Loading the claims</Loading>}
+      {claims?.length === 0 && (
+        <Empty>
+          No claims yet. Run npm run reset to seed the claims, then reload this
+          page.
+        </Empty>
+      )}
+      {claims && claims.length > 0 && (
         <>
           <ul className="tiles" aria-label="Claims by state">
             {STATES.map((status) => (
@@ -31,8 +43,8 @@ export function QueuePage() {
             ))}
           </ul>
           <DispatchPanel />
-          <RunPanel />
-          <section className="panel table-scroll" aria-label="Claims">
+          <section className="panel table-scroll" aria-labelledby="claims">
+            <h2 id="claims">Claims</h2>
             <table>
               <thead>
                 <tr>
@@ -58,7 +70,7 @@ export function QueuePage() {
                         {claim.claim_id}
                       </a>
                     </td>
-                    <td>{claim.customer_name}</td>
+                    <td className="name">{claim.customer_name}</td>
                     <td>{words(claim.claim_type)}</td>
                     <td className="mono">{day(claim.submitted_on)}</td>
                     <td className="number">{money(claim.amount_claimed)}</td>
@@ -74,6 +86,7 @@ export function QueuePage() {
               </tbody>
             </table>
           </section>
+          <RunPanel />
         </>
       )}
     </>

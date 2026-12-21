@@ -1,15 +1,25 @@
 import type { ReactNode } from "react";
 
-/** The top of every page: what it is, what it's for, and its actions. */
+/** The top of every page: what it is, its status if it has one, what it's for,
+ * and its actions. */
 export function PageHeader({
   title,
+  status,
   intro,
   actions,
-}: Readonly<{ title: ReactNode; intro?: ReactNode; actions?: ReactNode }>) {
+}: Readonly<{
+  title: ReactNode;
+  status?: ReactNode;
+  intro?: ReactNode;
+  actions?: ReactNode;
+}>) {
   return (
     <header className="page-header">
       <div>
-        <h1>{title}</h1>
+        <div className="page-title">
+          <h1>{title}</h1>
+          {status}
+        </div>
         {intro && <p className="page-intro">{intro}</p>}
       </div>
       {actions && <div className="page-actions">{actions}</div>}

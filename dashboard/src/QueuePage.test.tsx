@@ -55,6 +55,6 @@ it("says so when the backend can't be reached", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
   render(<QueuePage />);
   expect((await screen.findByRole("alert")).textContent).toBe(
-    "The claims can't be loaded right now. The page keeps trying.",
+    "The claims can't be loaded right now. Check that the backend is running; the page keeps trying.",
   );
 });

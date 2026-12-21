@@ -266,6 +266,8 @@ export interface ConfigVersion {
   approved_by: string | null;
   created_at: string;
   round_id: string | null;
+  /** The number of the round the version came from, such as 2 for Round 2. */
+  round_number: number | null;
   kept: boolean | null;
   current: boolean;
   scores: {

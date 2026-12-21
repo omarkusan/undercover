@@ -44,7 +44,7 @@ const dollars = new Intl.NumberFormat("en-US", {
 const modelCost = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
-  minimumFractionDigits: 2,
+  minimumFractionDigits: 4,
   maximumFractionDigits: 4,
 });
 
@@ -64,7 +64,8 @@ export function money(amount: number): string {
   return dollars.format(amount);
 }
 
-/** A model's cost, to a hundredth of a cent, such as $0.0123. */
+/** A model's cost, always to a hundredth of a cent so costs line up, such as
+ * $0.0120. */
 export function cost(amount: number): string {
   return modelCost.format(amount);
 }
@@ -87,14 +88,19 @@ export function day(isoDate: string): string {
   return calendarDay.format(new Date(isoDate));
 }
 
+/** A time's AM or PM, kept on the same line as the time. */
+function keepTogether(text: string): string {
+  return text.replace(/\s(AM|PM)$/, "\u00a0$1");
+}
+
 /** A timestamp shown as a local date and time. */
 export function dateTime(timestamp: string): string {
-  return moment.format(new Date(timestamp));
+  return keepTogether(moment.format(new Date(timestamp)));
 }
 
 /** A timestamp shown as a local time of day. */
 export function time(timestamp: string): string {
-  return clock.format(new Date(timestamp));
+  return keepTogether(clock.format(new Date(timestamp)));
 }
 
 /** A key such as trip_delay, shown as Trip delay. */

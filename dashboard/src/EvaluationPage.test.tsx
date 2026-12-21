@@ -34,7 +34,7 @@ it("shows the measures, then each claim beside the handler's decision", async ()
     ["Judge's grade", "1.60"],
     ["Cost of mistakes", "$2,760.00"],
     ["Straight through", "80%"],
-    ["Model cost per claim", "$0.02"],
+    ["Model cost per claim", "$0.0200"],
     ["Judge's cost", "$0.0001"],
     ["Time per claim", "20s"],
     ["Run time", "2m 30s"],
@@ -57,7 +57,7 @@ it("shows the measures, then each claim beside the handler's decision", async ()
     "Yes",
     "Yes",
     "10s",
-    "$0.01",
+    "$0.0100",
   ]);
   expect(within(right).getByText("B").className).toBe("letter letter-B");
   expect(right.className).toBe("");
@@ -102,7 +102,7 @@ it("says so when the evaluation can't be loaded", async () => {
   stubApi({});
   render(<EvaluationPage runId="evaluation-1a2b3c4d" />);
   expect((await screen.findByRole("alert")).textContent).toBe(
-    "This evaluation can't be loaded right now. The page keeps trying.",
+    "This evaluation can't be loaded right now. Check that the backend is running; the page keeps trying.",
   );
   expect(
     screen

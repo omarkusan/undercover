@@ -10,6 +10,7 @@ export const firstVersion: ConfigVersion = {
   approved_by: null,
   created_at: "2026-12-20T09:00:00+00:00",
   round_id: null,
+  round_number: null,
   kept: true,
   current: true,
   scores: null,
@@ -28,6 +29,7 @@ export const secondVersion: ConfigVersion = {
   approved_by: "Dana Whitfield",
   created_at: "2026-12-20T10:00:00+00:00",
   round_id: "round-1a2b3c4d",
+  round_number: 1,
   kept: true,
   current: true,
   scores: {

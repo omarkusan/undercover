@@ -19,6 +19,12 @@
   --chart-kept: #03a077;
   --chart-rolled-back: #b8284c;
   --chart-trying: #a87200;
+  /* A selected row, and a diff's added and removed lines with their signs. */
+  --selected: color-mix(in srgb, var(--cerulean) 10%, transparent);
+  --diff-added: color-mix(in srgb, var(--sea-green) 20%, transparent);
+  --diff-removed: color-mix(in srgb, var(--raspberry) 18%, transparent);
+  --added-ink: #03684d;
+  --removed-ink: #9e1f40;
 
   --sans: "Instrument Sans", system-ui, sans-serif;
   --serif: "Instrument Serif", Georgia, serif;
@@ -50,6 +56,11 @@
   --chart-kept: #00b585;
   --chart-rolled-back: #c42d53;
   --chart-trying: #cc901f;
+  --selected: color-mix(in srgb, var(--cerulean) 22%, transparent);
+  --diff-added: color-mix(in srgb, var(--sea-green) 25%, transparent);
+  --diff-removed: color-mix(in srgb, var(--raspberry) 30%, transparent);
+  --added-ink: var(--heading);
+  --removed-ink: #ff9bb3;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -64,6 +75,11 @@
     --chart-kept: #00b585;
     --chart-rolled-back: #c42d53;
     --chart-trying: #cc901f;
+    --selected: color-mix(in srgb, var(--cerulean) 22%, transparent);
+    --diff-added: color-mix(in srgb, var(--sea-green) 25%, transparent);
+    --diff-removed: color-mix(in srgb, var(--raspberry) 30%, transparent);
+    --added-ink: var(--heading);
+    --removed-ink: #ff9bb3;
   }
 }
 
@@ -100,6 +116,7 @@ h2 {
 .mono {
   font-family: var(--mono);
   font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
 }
 
 h1.mono {
@@ -151,7 +168,8 @@ td.mono {
 }
 
 .masthead nav a[aria-current="page"] {
-  background: var(--panel);
+  background: color-mix(in srgb, var(--sea-green) 18%, transparent);
+  color: var(--heading);
 }
 
 main {
@@ -254,7 +272,13 @@ main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
+  gap: 10px 24px;
+}
+
+.field-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .start-form label {
@@ -311,12 +335,8 @@ main {
   color: var(--muted);
 }
 
-.claim-title + .run-meta {
-  margin-top: 8px;
-}
-
 .copy-note {
-  margin: 10px 0 0;
+  margin: 0 0 12px;
 }
 
 .result {
@@ -377,20 +397,47 @@ th {
   color: var(--muted);
 }
 
-tbody tr + tr td {
+tbody tr + tr td,
+tbody tr + tr th {
   border-top: 1px solid var(--rule);
+}
+
+th[scope="row"] {
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* Room between a right-aligned number and the text column after it. */
+td.number + td:not(.number),
+th.number + th:not(.number) {
+  padding-left: 24px;
+}
+
+/* An evaluation's copies: twelve columns, a little closer together. */
+.copies th,
+.copies td {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+/* A person's name, kept on one line. */
+.name {
+  white-space: nowrap;
 }
 
 .number {
   text-align: right;
   font-family: var(--mono);
   font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 th.number {
   font-family: var(--sans);
   font-size: 0.8rem;
+  white-space: normal;
 }
 
 .muted {
@@ -401,15 +448,11 @@ th.number {
   margin: 0;
 }
 
-.claim-title {
+.page-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-}
-
-.claim-summary {
-  margin: 8px 0 14px;
-  font-size: 1.05rem;
+  gap: 8px 12px;
 }
 
 .facts {
@@ -427,6 +470,30 @@ th.number {
 
 .facts dd {
   margin: 2px 0 0;
+}
+
+.facts .wide {
+  grid-column: 1 / -1;
+}
+
+/* An evaluation's headline measures, larger than the rest. */
+.headline-measures {
+  margin-bottom: 16px;
+}
+
+.headline-measures dd {
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.run-meta.separated {
+  column-gap: 10px;
+}
+
+.run-meta.separated > span + span::before {
+  content: "·";
+  margin-right: 10px;
 }
 
 .decision {
@@ -646,11 +713,6 @@ pre.instructions {
   font-size: 0.9rem;
 }
 
-.who button {
-  background: var(--panel);
-  color: var(--ink);
-}
-
 main.sign-in {
   max-width: 420px;
   padding-top: 12vh;
@@ -747,7 +809,7 @@ button.secondary {
 }
 
 tr[aria-current="true"] td {
-  background: color-mix(in srgb, var(--cerulean) 10%, transparent);
+  background: var(--selected);
 }
 
 .tone-green {
@@ -819,8 +881,7 @@ tr[aria-current="true"] td {
 }
 
 .diff-scroll {
-  max-height: 32rem;
-  overflow: auto;
+  overflow-x: auto;
   border-radius: 10px;
   background: var(--page);
 }
@@ -845,7 +906,16 @@ table.diff td {
 
 .diff-sign {
   width: 1.5em;
+  font-weight: 700;
   user-select: none;
+}
+
+.diff-added .diff-sign {
+  color: var(--added-ink);
+}
+
+.diff-removed .diff-sign {
+  color: var(--removed-ink);
 }
 
 .diff-text {
@@ -854,11 +924,11 @@ table.diff td {
 }
 
 .diff-added td {
-  background: color-mix(in srgb, var(--sea-green) 20%, transparent);
+  background: var(--diff-added);
 }
 
 .diff-removed td {
-  background: color-mix(in srgb, var(--raspberry) 18%, transparent);
+  background: var(--diff-removed);
 }
 
 .diff-gap td {
@@ -878,16 +948,6 @@ table.diff td {
 }
 
 /* The Settings page. */
-.settings-table th[scope="row"] {
-  font-size: inherit;
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.settings-table tbody tr + tr th {
-  border-top: 1px solid var(--rule);
-}
-
 .settings-table td:last-child {
   width: 30%;
 }

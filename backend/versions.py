@@ -93,11 +93,15 @@ def configurations(
     connection: Connection, scores: dict[int, dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """Every version of the configuration, newest first, with who proposed and
-    approved it, its scores and what it changed from the version before."""
+    approved it, the number of the round it came from, its scores and what it
+    changed from the version before."""
     rows = connection.execute(
         select(db.config_versions).order_by(db.config_versions.c.number)
     ).mappings()
     names = handler_names(connection)
+    round_numbers = dict(
+        connection.execute(select(db.rounds.c.round_id, db.rounds.c.number)).all()
+    )
     current = current_number(connection)
     by_number: dict[int, dict[str, Any]] = {}
     listed = []
@@ -108,6 +112,7 @@ def configurations(
             version
             | {
                 "approved_by": names.get(version["approved_by"] or ""),
+                "round_number": round_numbers.get(version["round_id"]),
                 "current": version["number"] == current,
                 "scores": scores.get(version["number"]),
                 "before": before

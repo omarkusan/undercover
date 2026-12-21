@@ -10,6 +10,7 @@ import {
   percent,
   setName,
 } from "./format";
+import { Empty, Loading, PageHeader, Problem } from "./Page";
 import { FIRST_CLAIM_AGENTS, validClaimAgents } from "./runs";
 import { RunStatusChip } from "./StatusChip";
 import { useData } from "./useData";
@@ -48,21 +49,23 @@ function EvaluationForm() {
     <section className="panel" aria-labelledby="start-evaluation">
       <h2 id="start-evaluation">Start an evaluation</h2>
       <p className="muted panel-intro">
-        An evaluation works copies of a labelled set's claims, so the queue is
+        An evaluation works copies of a labeled set's claims, so the queue is
         left as it was, and scores the agent's decisions against the handlers'.
       </p>
       <form className="start-form" onSubmit={submit}>
-        <label htmlFor="claim-set">Claims</label>
-        <select
-          id="claim-set"
-          value={claimSet}
-          onChange={(event) => {
-            setClaimSet(event.target.value as ClaimSet);
-          }}
-        >
-          <option value="evaluation">{claimSetLabels.evaluation}</option>
-          <option value="held_out">{claimSetLabels.held_out}</option>
-        </select>
+        <span className="field-pair">
+          <label htmlFor="claim-set">Claims</label>
+          <select
+            id="claim-set"
+            value={claimSet}
+            onChange={(event) => {
+              setClaimSet(event.target.value as ClaimSet);
+            }}
+          >
+            <option value="evaluation">{claimSetLabels.evaluation}</option>
+            <option value="held_out">{claimSetLabels.held_out}</option>
+          </select>
+        </span>
         <label className="check">
           <input
             type="checkbox"
@@ -150,11 +153,18 @@ function Evaluations() {
     <section className="panel" aria-labelledby="evaluations">
       <h2 id="evaluations">Evaluations</h2>
       {failed && (
-        <p role="alert" className="alert">
-          The evaluations can't be loaded right now. The page keeps trying.
-        </p>
+        <Problem>
+          The evaluations can't be loaded right now. Check that the backend is
+          running; the page keeps trying.
+        </Problem>
       )}
-      {evaluations?.length === 0 && <p className="muted">No evaluation yet.</p>}
+      {!evaluations && !failed && <Loading>Loading the evaluations</Loading>}
+      {evaluations?.length === 0 && (
+        <Empty>
+          No evaluation yet. Start one above, and it shows here as its claims
+          are worked.
+        </Empty>
+      )}
       {evaluations && evaluations.length > 0 && (
         <div className="table-scroll">
           <table className="scores">
@@ -210,7 +220,10 @@ function Evaluations() {
 export function ScoreboardPage() {
   return (
     <>
-      <h1>Scoreboard</h1>
+      <PageHeader
+        title="Scoreboard"
+        intro="How the claim agent decides against our handlers' own decisions. An evaluation works copies of the evaluation set or the held-out set, and nothing it decides is paid."
+      />
       <EvaluationForm />
       <Evaluations />
     </>

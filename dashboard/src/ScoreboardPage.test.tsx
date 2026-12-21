@@ -29,7 +29,9 @@ it("starts an evaluation of the set chosen, with N claim agents", async () => {
     [START]: { run_id: "evaluation-1a2b3c4d" },
   });
   render(<ScoreboardPage />);
-  expect(await screen.findByText("No evaluation yet.")).toBeDefined();
+  expect(
+    await screen.findByText(/^No evaluation yet\. Start one above/),
+  ).toBeDefined();
   const claimAgents = screen.getByLabelText<HTMLInputElement>(
     "Claim agents at once",
   );
@@ -122,7 +124,7 @@ it("lists the evaluations newest first with every measure", async () => {
     "1.60",
     "$2,760.00",
     "80%",
-    "$0.02",
+    "$0.0200",
     "$0.0001",
     "20s",
     "2m 30s",
@@ -157,6 +159,6 @@ it("says so when the evaluations can't be loaded", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
   render(<ScoreboardPage />);
   expect((await screen.findByRole("alert")).textContent).toBe(
-    "The evaluations can't be loaded right now. The page keeps trying.",
+    "The evaluations can't be loaded right now. Check that the backend is running; the page keeps trying.",
   );
 });

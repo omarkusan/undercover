@@ -89,6 +89,6 @@ test("the run panel shows a dispatch's claims as it goes, then its summary", asy
   expect(finished.ok()).toBe(true);
   await expect(panel).toContainText("Finished");
   await expect(panel).toContainText("0 approved, 1 declined and 1 referred.");
-  await expect(panel).toContainText("$0.025");
+  await expect(panel).toContainText("$0.0250");
   await expect(panel).toContainText(/Agents' time added up\s*1m 00s/);
 });

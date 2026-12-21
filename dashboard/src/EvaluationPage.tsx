@@ -11,6 +11,7 @@ import {
   percent,
   setName,
 } from "./format";
+import { Loading, PageHeader, Problem } from "./Page";
 import { Grade } from "./ScoreboardPage";
 import { RunStatusChip, StatusChip } from "./StatusChip";
 import { useData } from "./useData";
@@ -25,26 +26,38 @@ function Measures({ evaluation }: Readonly<{ evaluation: Evaluation }>) {
       </p>
     );
   }
-  const facts: [string, ReactNode][] = [
+  const headline: [string, ReactNode][] = [
     ["Decisions right", percent(measures.decision_accuracy)],
     ["Right with the payout", percent(measures.accuracy)],
     ["Judge's grade", <Grade key="grade" grade={measures.grade} />],
     ["Cost of mistakes", money(measures.mistake_cost)],
     ["Straight through", percent(measures.straight_through)],
+  ];
+  const facts: [string, ReactNode][] = [
     ["Model cost per claim", cost(measures.cost_per_claim)],
     ["Judge's cost", cost(measures.judge_cost)],
     ["Time per claim", duration(measures.seconds_per_claim)],
     ["Run time", duration(evaluation.seconds)],
   ];
   return (
-    <dl className="facts measures">
-      {facts.map(([name, value]) => (
-        <div key={name}>
-          <dt>{name}</dt>
-          <dd className="mono">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="measures">
+      <dl className="facts headline-measures">
+        {headline.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd className="mono">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <dl className="facts">
+        {facts.map(([name, value]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd className="mono">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
@@ -77,7 +90,7 @@ function CopyGrade({ claim }: Readonly<{ claim: ScoredClaim }>) {
 function ScoredClaims({ claims }: Readonly<{ claims: ScoredClaim[] }>) {
   return (
     <div className="table-scroll">
-      <table>
+      <table className="copies">
         <thead>
           <tr>
             <th scope="col">Copy</th>
@@ -108,7 +121,7 @@ function ScoredClaims({ claims }: Readonly<{ claims: ScoredClaim[] }>) {
               <td className="mono">
                 <a href={`#/claims/${claim.claim_id}`}>{claim.claim_id}</a>
               </td>
-              <td>{claim.customer_name}</td>
+              <td className="name">{claim.customer_name}</td>
               <td>
                 <StatusChip status={claim.status} />
               </td>
@@ -153,14 +166,14 @@ function EvaluationDetails({
 }: Readonly<{ evaluation: Evaluation }>) {
   return (
     <>
-      <section className="panel" aria-labelledby="evaluation">
-        <div className="claim-title">
-          <h1 id="evaluation" className="mono">
-            {evaluation.run_id}
-          </h1>
-          <RunStatusChip status={evaluation.status} />
-        </div>
-        <p className="run-meta muted">
+      <PageHeader
+        title={<span className="mono">{evaluation.run_id}</span>}
+        status={<RunStatusChip status={evaluation.status} />}
+        intro="Each copy the claim agent worked, against the decision our handlers made on the claim it was copied from, with the judge's grade for its reasons."
+      />
+      <section className="panel" aria-labelledby="measures">
+        <h2 id="measures">Measures</h2>
+        <p className="run-meta separated muted">
           <span>{setName(evaluation)}</span>
           <span>
             <span className="mono">{evaluation.max_concurrency}</span> claim
@@ -196,10 +209,12 @@ export function EvaluationPage({ runId }: Readonly<{ runId: string }>) {
         <a href="#/scoreboard">Back to the scoreboard</a>
       </p>
       {failed && (
-        <p role="alert" className="alert">
-          This evaluation can't be loaded right now. The page keeps trying.
-        </p>
+        <Problem>
+          This evaluation can't be loaded right now. Check that the backend is
+          running; the page keeps trying.
+        </Problem>
       )}
+      {!evaluation && !failed && <Loading>Loading the evaluation</Loading>}
       {evaluation && <EvaluationDetails evaluation={evaluation} />}
     </>
   );

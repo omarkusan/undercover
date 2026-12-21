@@ -5,6 +5,7 @@ import {
   dateTime,
   duration,
   gradeScore,
+  money,
   percent,
   setName,
   words,
@@ -219,10 +220,19 @@ export function RoundDetail({
             )}
           </dd>
         </div>
+        {round.tried && (
+          <div>
+            <dt>Model tried</dt>
+            <dd className="mono">
+              {round.tried.model},{" "}
+              {words(round.tried.reasoning_effort).toLowerCase()} effort
+            </dd>
+          </div>
+        )}
         <div>
           <dt>{open ? "Spent" : "Cost"}</dt>
           <dd className="mono">
-            {cost(round.spent)} of {cost(round.spending_limit)}
+            {cost(round.spent)} of {money(round.spending_limit)}
             {open && (
               <Meter
                 label="Spent of the round's limit"
@@ -238,10 +248,6 @@ export function RoundDetail({
         <>
           <h3>The improver's reason</h3>
           <p className="prose">{round.tried.reason}</p>
-          <p className="muted">
-            {round.tried.model} at{" "}
-            {words(round.tried.reasoning_effort).toLowerCase()} effort
-          </p>
         </>
       )}
       {(!open || round.kept !== null) && (

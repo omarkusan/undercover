@@ -151,7 +151,7 @@ it("shows a change waiting, with its reason, the model change and the diff", asy
   ).toBe("diff-added");
   const open = region("Round 3");
   expect(stageOf(open)).toBe("Change waiting for approval");
-  expect(open.getByText("$0.12 of $0.50")).toBeDefined();
+  expect(open.getByText("$0.1200 of $0.50")).toBeDefined();
   expect(screen.getByRole("button", { name: "Stop round 3" })).toBeDefined();
   const [openRow, keptRow] = within(
     screen.getByRole("table", { name: "Rounds so far" }),
@@ -306,7 +306,7 @@ it("lists the rounds so far, with their held-out scores and verdicts", async () 
   expect(kept.getByText("72% → 84%")).toBeDefined();
   expect(kept.getByText("1.60 → 1.95")).toBeDefined();
   expect(kept.getByText("Kept")).toBeDefined();
-  expect(kept.getByText("$0.31")).toBeDefined();
+  expect(kept.getByText("$0.3100")).toBeDefined();
   expect(rows[0].getAttribute("aria-current")).toBe("true");
 });
 
@@ -319,7 +319,9 @@ it("shows a round in full: its reason, verdict, decisions and evaluations", asyn
   expect(
     detail.getByText("Most misses approved claims with missing receipts."),
   ).toBeDefined();
-  expect(detail.getByText("openai/gpt-6-luna at medium effort")).toBeDefined();
+  expect(detail.getByText("Model tried").nextElementSibling?.textContent).toBe(
+    "openai/gpt-6-luna, medium effort",
+  );
   expect(
     detail.getByText("Accuracy and the grade improved by more than the noise."),
   ).toBeDefined();
