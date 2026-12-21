@@ -1,15 +1,17 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Claim, Step } from "./api";
 import { ClaimPage } from "./ClaimPage";
 import { dateTime } from "./format";
-import { claimRoutes, fullClaim, readingStep, steps, stubApi } from "./testing";
+import { renderSignedIn } from "./signedIn.testing";
+import {
+  claimRoutes,
+  fullClaim,
+  marcus,
+  readingStep,
+  steps,
+  stubApi,
+} from "./testing";
 
 afterEach(() => {
   cleanup();
@@ -22,7 +24,7 @@ function section(name: string) {
 
 it("shows the claim in full with the agent's decision", async () => {
   stubApi(claimRoutes(fullClaim, steps));
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   expect(
     await screen.findByRole("heading", { name: "CLM-1002" }),
   ).toBeDefined();
@@ -64,7 +66,7 @@ it("shows the claim in full with the agent's decision", async () => {
 
 it("lists the agent's steps in order and folds long results", async () => {
   stubApi(claimRoutes(fullClaim, steps));
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   const list = await screen.findByRole("list");
   const items = within(list).getAllByRole("listitem");
   expect(items).toHaveLength(3);
@@ -77,7 +79,7 @@ it("lists the agent's steps in order and folds long results", async () => {
 
 it("lists what the agent read, each opening to the section", async () => {
   stubApi(claimRoutes(fullClaim, [...steps, readingStep]));
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   const read = within(
     await screen.findByRole("region", { name: "What the agent read" }),
   );
@@ -113,12 +115,10 @@ it("signs off a payout, and says the agent is picking the claim up", async () =>
     ...claimRoutes(fullClaim, steps),
     "POST /api/claims/CLM-1002/sign-off": signedOff,
   });
-  render(<ClaimPage claimId="CLM-1002" />);
-  const handler = await screen.findByLabelText("Handler");
-  expect(await within(handler).findByText("Dana Whitfield")).toBeDefined();
-  expect(within(handler).queryByText("Marcus Oyelaran")).toBeNull();
-  fireEvent.change(handler, { target: { value: "HND-01" } });
-  fireEvent.click(screen.getByRole("button", { name: "Sign off $1,150.00" }));
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Sign off $1,150.00" }),
+  );
   const payment = await screen.findByText(/^Signed off by Dana Whitfield on/, {
     selector: ".payment p",
   });
@@ -128,8 +128,22 @@ it("signs off a payout, and says the agent is picking the claim up", async () =>
   );
   expect(fetchMock).toHaveBeenCalledWith(
     "/api/claims/CLM-1002/sign-off",
-    expect.objectContaining({ body: JSON.stringify({ handler_id: "HND-01" }) }),
+    expect.objectContaining({ method: "POST" }),
   );
+});
+
+it("tells a handler who can't sign off over the limit why", async () => {
+  const fetchMock = stubApi(claimRoutes(fullClaim, steps));
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />, marcus);
+  expect(
+    await screen.findByText(
+      "Marcus Oyelaran can't sign off payouts over the limit, so a senior handler needs to sign this one off.",
+    ),
+  ).toBeDefined();
+  expect(screen.queryByRole("button", { name: /Sign off/ })).toBeNull();
+  expect(
+    fetchMock.mock.calls.some(([path]) => path.endsWith("/sign-off")),
+  ).toBe(false);
 });
 
 it("shows the payment with who signed it off and when", async () => {
@@ -139,7 +153,7 @@ it("shows the payment with who signed it off and when", async () => {
       steps,
     ),
   );
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   const signOff = await screen.findByText(/^Signed off by Dana Whitfield/, {
     selector: ".payment p",
   });
@@ -152,11 +166,8 @@ it("shows the payment with who signed it off and when", async () => {
 
 it("says why a sign-off didn't go through", async () => {
   stubApi(claimRoutes(fullClaim, steps));
-  render(<ClaimPage claimId="CLM-1002" />);
-  const handler = await screen.findByLabelText("Handler");
-  await within(handler).findByText("Dana Whitfield");
-  fireEvent.change(handler, { target: { value: "HND-01" } });
-  fireEvent.click(screen.getByRole("button", { name: /Sign off/ }));
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
+  fireEvent.click(await screen.findByRole("button", { name: /Sign off/ }));
   expect((await screen.findByRole("alert")).textContent).toBe("Not found");
 });
 
@@ -174,7 +185,7 @@ it("shows a claim the agent hasn't worked on", async () => {
     ...claimRoutes(waiting, []),
     "/api/customers/CUS-3002/claims": [],
   });
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   expect(
     await screen.findByText("The agent hasn't worked on this claim yet."),
   ).toBeDefined();
@@ -190,7 +201,7 @@ it("shows a claim the agent is working on", async () => {
       steps,
     ),
   );
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   expect(
     await screen.findByText("The agent is working on this claim."),
   ).toBeDefined();
@@ -209,7 +220,7 @@ it("shows a payment made without a sign-off", async () => {
       steps,
     ),
   );
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   expect(
     await screen.findByText("$420.00", { selector: ".payment span" }),
   ).toBeDefined();
@@ -223,13 +234,13 @@ it("says when a decision has no payment", async () => {
       steps,
     ),
   );
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   expect(await screen.findByText("No payment.")).toBeDefined();
 });
 
 it("says when an approved claim isn't paid yet", async () => {
   stubApi(claimRoutes({ ...fullClaim, status: "decided", payout: 420 }, steps));
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   expect(await screen.findByText("Not paid yet.")).toBeDefined();
 });
 
@@ -248,7 +259,7 @@ it("shows a claim the agent couldn't finish, and what went wrong", async () => {
       [...steps, problem],
     ),
   );
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   expect(
     await screen.findByText(
       "The agent couldn't finish this claim in 2 attempts, so it's left for a handler. Its steps say what went wrong.",
@@ -267,7 +278,7 @@ it("shows a claim back in the queue after a failed attempt", async () => {
       steps,
     ),
   );
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   expect(
     await screen.findByText(
       "The agent's last attempt on this claim failed, so it's back in the queue for another try.",
@@ -277,7 +288,7 @@ it("shows a claim back in the queue after a failed attempt", async () => {
 
 it("says so when the claim can't be loaded", async () => {
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-  render(<ClaimPage claimId="CLM-1002" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002" />);
   expect((await screen.findByRole("alert")).textContent).toBe(
     "This claim can't be loaded right now. The page keeps trying.",
   );
@@ -290,14 +301,13 @@ it("shows a copy held for sign-off, with no sign-off form", async () => {
     evaluation_id: "evaluation-1a2b3c4d",
   };
   stubApi(claimRoutes(copy, steps));
-  render(<ClaimPage claimId="CLM-1002-E3" />);
+  renderSignedIn(<ClaimPage claimId="CLM-1002-E3" />);
   expect(
     await screen.findByText(
       "Held for sign-off, which counts as finished in an evaluation. Nothing will be paid.",
     ),
   ).toBeDefined();
   expect(screen.queryByRole("button", { name: /Sign off/ })).toBeNull();
-  expect(screen.queryByLabelText("Handler")).toBeNull();
   const links = screen
     .getAllByRole("link")
     .map((link) => [link.textContent, link.getAttribute("href")]);

@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import func, select
 
 from backend import db
+from backend.tests.sign_in import as_handler
 
 EVALS = Path(__file__).resolve().parents[2] / "data" / "evals"
 DECISION_FIELDS = (
@@ -143,9 +144,7 @@ def test_nobody_can_sign_off_a_copy(client):
     decide(client, copy_id, "approve", 1150.0)
     held = client.get(f"/api/claims/{copy_id}").json()
     assert held["status"] == "waiting_for_sign_off"
-    response = client.post(
-        f"/api/claims/{copy_id}/sign-off", json={"handler_id": "HND-01"}
-    )
+    response = client.post(f"/api/claims/{copy_id}/sign-off", headers=as_handler())
     assert response.status_code == 409
     assert response.json()["detail"] == (
         f"{copy_id} is a copy in an evaluation, so nobody can sign it off"
@@ -168,6 +167,7 @@ def test_a_start_reaches_the_service_with_the_set(client, agent_calls):
     response = client.post(
         "/api/evaluations/start",
         json={"max_concurrency": 5, "claim_set": "held_out", "tiny": True},
+        headers=as_handler(),
     )
     assert response.status_code == 202
     assert agent_calls.starts == [

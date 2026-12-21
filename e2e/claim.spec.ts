@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { agentStandIn } from "../playwright.config";
+import { signIn } from "./sign-in";
 
 const claim = "/api/claims/CLM-1002";
 const thread = { thread_id: "e2e-claim" };
@@ -8,6 +9,7 @@ test("a payout over the limit waits for a handler, whose sign-off reaches the ag
   page,
   request,
 }) => {
+  await signIn(page);
   await page.goto("/#/claims/CLM-1002");
   await expect(page.getByRole("heading", { name: "CLM-1002" })).toBeVisible();
   await expect(page.getByText("No steps yet.")).toBeVisible();
@@ -56,7 +58,6 @@ test("a payout over the limit waits for a handler, whose sign-off reaches the ag
   });
   expect(payment.status()).toBe(409);
 
-  await page.getByLabel("Handler").selectOption({ label: "Dana Whitfield" });
   await page.getByRole("button", { name: "Sign off $1,150.00" }).click();
   await expect(overview).toContainText("In progress");
   await expect(decision).toContainText(

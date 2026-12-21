@@ -610,3 +610,50 @@ pre.instructions {
     flex-wrap: wrap;
   }
 }
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+
+.who button {
+  background: var(--panel);
+  color: var(--ink);
+}
+
+main.sign-in {
+  max-width: 420px;
+  padding-top: 12vh;
+}
+
+.sign-in .panel {
+  display: grid;
+  gap: 12px;
+  padding: 28px;
+}
+
+.sign-in .panel > p {
+  margin: 0;
+}
+
+.stack {
+  display: grid;
+  gap: 8px;
+}
+
+.stack label {
+  font-weight: 600;
+}
+
+.stack button {
+  margin-top: 8px;
+}
+
+.notice {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--cerulean) 16%, transparent);
+}

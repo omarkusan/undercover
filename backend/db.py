@@ -73,6 +73,7 @@ handlers = Table(
     "handlers",
     metadata,
     Column("handler_id", Text, primary_key=True),
+    Column("email", Text, nullable=False, unique=True),
     Column("record", JSON, nullable=False),
 )
 steps = Table(
@@ -254,7 +255,13 @@ def seed(connection: Connection) -> None:
     connection.execute(
         insert(customers), records(read("customers.json"), "customer_id")
     )
-    connection.execute(insert(handlers), records(read("handlers.json"), "handler_id"))
+    connection.execute(
+        insert(handlers),
+        [
+            row | {"email": row["record"]["email"]}
+            for row in records(read("handlers.json"), "handler_id")
+        ],
+    )
     connection.execute(
         insert(held_out_claims),
         records(without_status("evals/held_out_claims.json"), "claim_id"),

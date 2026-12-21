@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from backend import agent_service, db
 from backend.main import app
+from backend.tests.sign_in import stand_in_auth  # noqa: F401
 
 
 @pytest.fixture(autouse=True)

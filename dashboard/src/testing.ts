@@ -5,6 +5,7 @@ import type {
   Handler,
   Policy,
   PreviousClaim,
+  SignedInHandler,
   Step,
 } from "./api";
 
@@ -129,6 +130,16 @@ export const handlers: Handler[] = [
     can_approve_over_limit: false,
   },
 ];
+
+export const dana: SignedInHandler = {
+  ...handlers[0],
+  email: "dana.whitfield@undercover.example",
+};
+
+export const marcus: SignedInHandler = {
+  ...handlers[1],
+  email: "marcus.oyelaran@undercover.example",
+};
 
 export const steps: Step[] = [
   {

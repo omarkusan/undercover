@@ -1,11 +1,13 @@
 import httpx
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select
 
-from backend import agent_service, db
+from backend import agent_service, auth, db
 from backend.tests.conftest import stand_in
+from backend.tests.sign_in import OTHER_KEY, as_handler
 
 AGENT_SERVICE = agent_service.client  # the real one, before the tests' stand-in
+AUTH_KEYS = auth.keys  # the real one, before the tests' stand-in
 
 
 def start(client, claim_id="CLM-1001", thread_id="thread-1"):
@@ -28,9 +30,9 @@ def pay(client, amount, claim_id="CLM-1001"):
     return client.post(f"/api/claims/{claim_id}/payment", json={"amount": amount})
 
 
-def sign_off(client, handler_id="HND-01", claim_id="CLM-1001"):
+def sign_off(client, handler="dana", claim_id="CLM-1001", **token):
     return client.post(
-        f"/api/claims/{claim_id}/sign-off", json={"handler_id": handler_id}
+        f"/api/claims/{claim_id}/sign-off", headers=as_handler(handler, **token)
     )
 
 
@@ -301,27 +303,40 @@ def test_only_a_claim_waiting_for_sign_off_can_be_signed_off(client):
     )
 
 
-def test_an_unknown_handler_cannot_sign_off(client):
+def test_a_sign_off_needs_a_valid_sign_in(client, pick_ups):
     start(client)
-    decide(client, payout=1250)
-    assert sign_off(client, handler_id="HND-99").status_code == 404
-
-
-def test_a_handler_without_authority_cannot_sign_off(client):
-    record = next(h for h in db.read("handlers.json") if h["handler_id"] == "HND-03")
-    with db.engine().begin() as connection:
-        connection.execute(
-            update(db.handlers)
-            .where(db.handlers.c.handler_id == "HND-03")
-            .values(record=record | {"can_approve_over_limit": False})
-        )
-    start(client)
-    decide(client, payout=1250)
-    response = sign_off(client, handler_id="HND-03")
-    assert response.status_code == 409
-    assert response.json()["detail"] == (
-        "Priya Raman can't sign off payouts over $1,000.00"
+    held = decide(client, payout=1250).json()
+    refusals = [
+        client.post("/api/claims/CLM-1001/sign-off"),
+        sign_off(client, expires_in=-60),
+        sign_off(client, key=OTHER_KEY),
+    ]
+    assert [response.status_code for response in refusals] == [401, 401, 401]
+    assert refusals[0].json()["detail"] == "Please sign in to do this."
+    assert refusals[1].json()["detail"] == (
+        "Your sign-in has expired or isn't valid. Please sign in again."
     )
+    stranger = sign_off(client, handler="stranger")
+    assert stranger.status_code == 403
+    assert stranger.json()["detail"] == (
+        "someone@example.com isn't one of our claims handlers."
+    )
+    assert client.get("/api/claims/CLM-1001").json() == held
+    assert pick_ups == []
+
+
+@pytest.mark.parametrize(
+    ("handler", "name"), [("marcus", "Marcus Oyelaran"), ("priya", "Priya Raman")]
+)
+def test_a_handler_without_authority_cannot_sign_off(client, handler, name):
+    start(client)
+    held = decide(client, payout=1250).json()
+    response = sign_off(client, handler=handler)
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        f"{name} can't sign off payouts over $1,000.00"
+    )
+    assert client.get("/api/claims/CLM-1001").json() == held
 
 
 def test_the_queue_shows_the_decision(client):
@@ -403,3 +418,49 @@ def test_an_agent_cannot_add_a_problem_step(client):
         json={"thread_id": "thread-1", "kind": "problem", "text": "Made up."},
     )
     assert response.status_code == 422
+
+
+def test_dispatches_and_evaluations_start_only_for_a_signed_in_handler(
+    client, agent_calls
+):
+    for path, body in [
+        ("/api/dispatches/start", {"max_concurrency": 3}),
+        (
+            "/api/evaluations/start",
+            {"max_concurrency": 3, "claim_set": "evaluation", "tiny": True},
+        ),
+    ]:
+        assert client.post(path, json=body).status_code == 401
+        expired = as_handler(expires_in=-60)
+        assert client.post(path, json=body, headers=expired).status_code == 401
+        stranger = as_handler("stranger")
+        assert client.post(path, json=body, headers=stranger).status_code == 403
+    assert agent_calls.starts == []
+
+
+def test_the_signed_in_handler_is_known(client):
+    assert client.get("/api/me").status_code == 401
+    assert client.get("/api/me", headers=as_handler("marcus")).json() == {
+        "handler_id": "HND-02",
+        "name": "Marcus Oyelaran",
+        "role": "Claims Handler",
+        "can_approve_over_limit": False,
+        "email": "marcus.oyelaran@undercover.example",
+    }
+
+
+def test_only_dana_can_sign_off_over_the_limit():
+    handlers = {h["name"]: h for h in db.read("handlers.json")}
+    assert {name for name, h in handlers.items() if h["can_approve_over_limit"]} == {
+        "Dana Whitfield"
+    }
+
+
+def test_the_public_keys_are_read_from_the_supabase_project(monkeypatch):
+    monkeypatch.setattr(auth, "keys", AUTH_KEYS)
+    AUTH_KEYS.cache_clear()
+    monkeypatch.setenv("VITE_SUPABASE_URL", "https://project.supabase.co/")
+    assert AUTH_KEYS().uri == (
+        "https://project.supabase.co/auth/v1/.well-known/jwks.json"
+    )
+    AUTH_KEYS.cache_clear()

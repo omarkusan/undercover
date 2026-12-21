@@ -3,10 +3,13 @@ import pytest
 
 from backend import agent_service
 from backend.tests.conftest import stand_in
+from backend.tests.sign_in import as_handler
 
 
 def start(client, n=7):
-    return client.post("/api/dispatches/start", json={"max_concurrency": n})
+    return client.post(
+        "/api/dispatches/start", json={"max_concurrency": n}, headers=as_handler()
+    )
 
 
 def test_a_start_reaches_the_service_with_n_and_writes_nothing(client, agent_calls):

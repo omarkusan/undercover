@@ -6,6 +6,7 @@ from sqlalchemy import select
 from agent import main
 from agent.tests.stubs import call, decision, priced, reads, stub
 from backend import db
+from backend.tests.sign_in import as_handler
 
 
 def recorded(table):
@@ -68,7 +69,7 @@ def test_time_is_recorded_with_its_run_and_leaves_out_the_wait_for_a_sign_off(
 
     clock.wait(days=2)
     monkeypatch.setattr(main, "model", stub)
-    client.post("/api/claims/CLM-1001/sign-off", json={"handler_id": "HND-01"})
+    client.post("/api/claims/CLM-1001/sign-off", headers=as_handler())
     assert client.get("/api/claims/CLM-1001").json()["paid_amount"] == 1250.0
 
     first, second = recorded(db.work_times)

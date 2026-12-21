@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { signIn } from "./sign-in";
 
 test("the queue lists every claim with where it stands", async ({ page }) => {
-  await page.goto("/");
+  await signIn(page);
   const rows = page.getByRole("region", { name: "Claims" }).getByRole("row");
   await expect(rows).toHaveCount(26);
   await expect(rows.nth(1)).toContainText("CLM-1001");
@@ -31,7 +32,7 @@ test("the queue shows the agent starting a claim without a reload", async ({
   page,
   request,
 }) => {
-  await page.goto("/");
+  await signIn(page);
   const row = page.getByRole("row").filter({ hasText: "CLM-1003" });
   await expect(row).toContainText("Waiting");
   const started = await request.post("/api/claims/CLM-1003/start", {

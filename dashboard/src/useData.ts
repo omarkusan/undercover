@@ -6,6 +6,7 @@ export const REFRESH_MS = 1000;
 export function useData<T>(load: () => Promise<T>, refresh: boolean) {
   const [data, setData] = useState<T>();
   const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<unknown>();
 
   useEffect(() => {
     let active = true;
@@ -15,10 +16,14 @@ export function useData<T>(load: () => Promise<T>, refresh: boolean) {
           if (active) {
             setData(value);
             setFailed(false);
+            setError(undefined);
           }
         },
-        () => {
-          if (active) setFailed(true);
+        (reason: unknown) => {
+          if (active) {
+            setFailed(true);
+            setError(reason);
+          }
         },
       );
     };
@@ -30,5 +35,5 @@ export function useData<T>(load: () => Promise<T>, refresh: boolean) {
     };
   }, [load, refresh]);
 
-  return { data, failed, setData };
+  return { data, failed, error, setData };
 }

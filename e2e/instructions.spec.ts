@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { signIn } from "./sign-in";
 
 test("the instructions are shown read only", async ({ page }) => {
-  await page.goto("/");
+  await signIn(page);
   await page.getByRole("link", { name: "Instructions" }).click();
   await expect(page.getByRole("heading", { level: 2 })).toHaveText([
     "Working a claim",

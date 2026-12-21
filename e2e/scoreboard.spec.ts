@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { agentStandIn } from "../playwright.config";
+import { signIn } from "./sign-in";
 
 const RUN = "evaluation-e2e-score";
 
@@ -7,7 +8,7 @@ test("starting an evaluation reaches the agent's service with N and the set", as
   page,
   request,
 }) => {
-  await page.goto("/");
+  await signIn(page);
   await page.getByRole("link", { name: "Scoreboard" }).click();
   await expect(page.getByRole("heading", { name: "Scoreboard" })).toBeVisible();
   const form = page.getByRole("region", { name: "Start an evaluation" });
@@ -89,6 +90,8 @@ test("an evaluation played out through the API shows on the scoreboard", async (
   await request.post(`/api/runs/${RUN}/finish`, {
     data: { status: "finished" },
   });
+
+  await signIn(page);
 
   await page.goto("/#/scoreboard");
   const row = page

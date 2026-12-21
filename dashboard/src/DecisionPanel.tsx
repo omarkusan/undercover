@@ -1,24 +1,33 @@
 import { type SyntheticEvent, useState } from "react";
-import { api, type Claim, type Handler } from "./api";
+import { api, type Claim } from "./api";
 import { dateTime, decisionLabels, money } from "./format";
+import { useHandler } from "./handler";
 import { useData } from "./useData";
 
 type OnSignedOff = (claim: Claim) => void;
 
 function SignOffForm({
   claim,
-  handlers,
   onSignedOff,
-}: Readonly<{ claim: Claim; handlers: Handler[]; onSignedOff: OnSignedOff }>) {
-  const [handlerId, setHandlerId] = useState("");
+}: Readonly<{ claim: Claim; onSignedOff: OnSignedOff }>) {
+  const handler = useHandler();
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+
+  if (!handler?.can_approve_over_limit) {
+    return (
+      <p className="notice">
+        {handler?.name ?? "You"} can't sign off payouts over the limit, so a
+        senior handler needs to sign this one off.
+      </p>
+    );
+  }
 
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     setSending(true);
     void api
-      .signOff(claim.claim_id, handlerId)
+      .signOff(claim.claim_id)
       .then(onSignedOff, (reason: unknown) => {
         setError(
           reason instanceof Error ? reason.message : "The sign-off failed.",
@@ -31,24 +40,7 @@ function SignOffForm({
 
   return (
     <form className="sign-off" onSubmit={submit}>
-      <label htmlFor="handler">Handler</label>
-      <select
-        id="handler"
-        value={handlerId}
-        onChange={(event) => {
-          setHandlerId(event.target.value);
-        }}
-      >
-        <option value="">Choose your name</option>
-        {handlers
-          .filter((handler) => handler.can_approve_over_limit)
-          .map((handler) => (
-            <option key={handler.handler_id} value={handler.handler_id}>
-              {handler.name}
-            </option>
-          ))}
-      </select>
-      <button type="submit" disabled={sending || !handlerId}>
+      <button type="submit" className="primary" disabled={sending}>
         Sign off {money(claim.payout ?? 0)}
       </button>
       {error && (
@@ -103,11 +95,7 @@ function Payment({
           <span className="mono">{money(claim.payout ?? 0)}</span> waits for a
           handler's sign-off.
         </p>
-        <SignOffForm
-          claim={claim}
-          handlers={handlers ?? []}
-          onSignedOff={onSignedOff}
-        />
+        <SignOffForm claim={claim} onSignedOff={onSignedOff} />
       </div>
     );
   }

@@ -10,7 +10,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
 
-from backend import agent_service, db, documents, evaluations, payout, scoring
+from backend import agent_service, auth, db, documents, evaluations, payout, scoring
 
 Database = Annotated[Connection, Depends(db.database, scope="function")]
 INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
@@ -38,6 +38,7 @@ SUMMARY = (
     "paid_amount",
 )
 HANDLER = ("handler_id", "name", "role", "can_approve_over_limit")
+SIGNED_IN = [Depends(auth.signed_in)]
 RUN_CLAIM = (
     "claim_id",
     "customer_name",
@@ -218,10 +219,6 @@ class Payment(BaseModel):
     amount: float = Field(gt=0)
 
 
-class SignOff(BaseModel):
-    handler_id: str
-
-
 class PayoutClaim(BaseModel):
     benefit: payout.Benefit
     lines: list[payout.Line]
@@ -290,6 +287,12 @@ def get_claim_history(customer_id: str, connection: Database) -> list[dict[str, 
     """Get a customer's earlier claims."""
     customer = find_record(connection, db.customers, customer_id, "Customer")
     return customer["previous_claims"]
+
+
+@app.get("/api/me", operation_id="get_me")
+def get_me(handler: auth.SignedIn) -> dict[str, Any]:
+    """Get the signed-in handler: their name, role and what they may sign off."""
+    return {key: handler[key] for key in (*HANDLER, "email")}
 
 
 @app.get("/api/handlers", operation_id="list_handlers")
@@ -483,11 +486,13 @@ def pay_claim(claim_id: str, payment: Payment, connection: Database) -> dict[str
 
 @app.post("/api/claims/{claim_id}/sign-off", operation_id="sign_off_claim")
 def sign_off_claim(
-    claim_id: str, sign_off: SignOff, connection: Database, later: BackgroundTasks
+    claim_id: str,
+    handler: auth.SignedIn,
+    connection: Database,
+    later: BackgroundTasks,
 ) -> dict[str, Any]:
-    """Sign off an approved payout over the limit, so the agent picks it up and pays."""
+    """Sign off an approved payout over the limit as the signed-in handler."""
     claim = find_claim(connection, claim_id)
-    handler = find_record(connection, db.handlers, sign_off.handler_id, "Handler")
     if claim["evaluation_id"] is not None:
         raise refuse(
             f"{claim_id} is a copy in an evaluation, so nobody can sign it off"
@@ -497,15 +502,16 @@ def sign_off_claim(
             f"{claim_id} is {STATES[claim['status']]}, so there is nothing to sign off"
         )
     if not handler["can_approve_over_limit"]:
-        raise refuse(
+        raise HTTPException(
+            403,
             f"{handler['name']} can't sign off payouts over "
-            f"{money(payout.APPROVAL_LIMIT)}"
+            f"{money(payout.APPROVAL_LIMIT)}",
         )
     update_claim(
         connection,
         claim_id,
         status="in_progress",
-        signed_off_by=sign_off.handler_id,
+        signed_off_by=handler["handler_id"],
         signed_off_at=now(),
     )
     connection.commit()
@@ -637,7 +643,12 @@ def create_dispatch(new: NewDispatch, connection: Database) -> dict[str, Any]:
     return run_report(connection, find_run(connection, new.run_id))
 
 
-@app.post("/api/dispatches/start", operation_id="start_dispatch", status_code=202)
+@app.post(
+    "/api/dispatches/start",
+    operation_id="start_dispatch",
+    status_code=202,
+    dependencies=SIGNED_IN,
+)
 def start_dispatch(start: DispatchStart) -> dict[str, Any]:
     """Ask the agent's service to start a dispatch with up to N claim agents at once."""
     return agent_service.start(
@@ -670,7 +681,12 @@ def create_evaluation(new: NewEvaluation, connection: Database) -> dict[str, Any
     return {"run_id": new.run_id, "claim_ids": claim_ids}
 
 
-@app.post("/api/evaluations/start", operation_id="start_evaluation", status_code=202)
+@app.post(
+    "/api/evaluations/start",
+    operation_id="start_evaluation",
+    status_code=202,
+    dependencies=SIGNED_IN,
+)
 def start_evaluation(start: EvaluationStart) -> dict[str, Any]:
     """Ask the agent's service to start an evaluation of a set, or of its tiny five."""
     return agent_service.start("evaluation", "/evaluations", start.model_dump())

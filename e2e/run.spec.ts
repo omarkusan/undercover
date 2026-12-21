@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { agentStandIn } from "../playwright.config";
+import { signIn } from "./sign-in";
 
 const thread = { thread_id: "e2e-run" };
 
@@ -7,7 +8,7 @@ test("starting a dispatch reaches the agent's service with N", async ({
   page,
   request,
 }) => {
-  await page.goto("/");
+  await signIn(page);
   const dispatch = page.getByRole("region", { name: "Dispatch" });
   await expect(dispatch.getByLabel("Claim agents at once")).toHaveValue("3");
   await dispatch.getByLabel("Claim agents at once").fill("7");
@@ -25,7 +26,7 @@ test("the run panel shows a dispatch's claims as it goes, then its summary", asy
   page,
   request,
 }) => {
-  await page.goto("/");
+  await signIn(page);
   const panel = page.getByRole("region", { name: "The latest dispatch" });
   const created = await request.post("/api/dispatches", {
     data: {

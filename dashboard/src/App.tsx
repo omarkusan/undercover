@@ -1,9 +1,14 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { api, Refusal } from "./api";
 import { ClaimPage } from "./ClaimPage";
 import { EvaluationPage } from "./EvaluationPage";
 import { InstructionsPage } from "./InstructionsPage";
 import { QueuePage } from "./QueuePage";
 import { ScoreboardPage } from "./ScoreboardPage";
+import { HandlerContext } from "./handler";
+import { SignInPage } from "./SignInPage";
+import { onSignInChange, signOut } from "./supabase";
+import { useData } from "./useData";
 
 function subscribe(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -47,12 +52,50 @@ function NavLink({
   );
 }
 
-export function App() {
+/** The signed-in email address, null when signed out, or undefined until known. */
+function useSignedInEmail() {
+  const [email, setEmail] = useState<string | null>();
+  useEffect(() => onSignInChange(setEmail), []);
+  return email;
+}
+
+function SignOutButton() {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void signOut();
+      }}
+    >
+      Sign out
+    </button>
+  );
+}
+
+function Dashboard() {
   const hash = useHash();
   const on = section(hash);
+  const { data: handler, failed, error } = useData(api.me, false);
+
+  if (failed) {
+    return (
+      <main className="sign-in">
+        <section className="panel" aria-labelledby="no-dashboard">
+          <h1 id="no-dashboard">The dashboard can't open</h1>
+          <p role="alert" className="alert">
+            {error instanceof Refusal
+              ? error.message
+              : "The backend can't be reached. Start it with npm run dev, then reload this page."}
+          </p>
+          <SignOutButton />
+        </section>
+      </main>
+    );
+  }
+  if (!handler) return <p className="muted loading">Loading</p>;
 
   return (
-    <>
+    <HandlerContext value={handler}>
       <header className="masthead">
         <a className="brand" href="#/">
           UnderCover <span className="tagline">Claims, straight through</span>
@@ -68,10 +111,23 @@ export function App() {
             Instructions
           </NavLink>
         </nav>
+        <div className="who">
+          <span>
+            {handler.name}, <span className="muted">{handler.role}</span>
+          </span>
+          <SignOutButton />
+        </div>
       </header>
       <main>
         <Page hash={hash} />
       </main>
-    </>
+    </HandlerContext>
   );
+}
+
+export function App() {
+  const email = useSignedInEmail();
+  if (email === undefined) return null;
+  if (email === null) return <SignInPage />;
+  return <Dashboard key={email} />;
 }

@@ -3,10 +3,12 @@ import { defineConfig } from "@playwright/test";
 // The end-to-end tests run their own backend and dashboard, on ports of their
 // own and with a SQLite database seeded fresh for each run, so they never touch
 // the dev servers or their data, even when the shell has DATABASE_URL. The
-// backend tells a stand-in for the agent's service about each sign-off.
+// backend tells a stand-in for the agent's service about each sign-off, and
+// handlers sign in to a stand-in for Supabase Auth.
 const backend = "http://127.0.0.1:8001";
 const dashboard = "http://localhost:5174";
 export const agentStandIn = "http://127.0.0.1:8003";
+export const authStandIn = "http://127.0.0.1:8004";
 
 export default defineConfig({
   testDir: "e2e",
@@ -22,6 +24,7 @@ export default defineConfig({
         UNDERCOVER_DB: "e2e/undercover.db",
         DATABASE_URL: "",
         UNDERCOVER_AGENT: agentStandIn,
+        VITE_SUPABASE_URL: authStandIn,
       },
     },
     {
@@ -29,9 +32,17 @@ export default defineConfig({
       url: `${agentStandIn}/health`,
     },
     {
-      command: "npx vite dashboard --port 5174 --strictPort",
+      command: "node e2e/auth-stand-in.mjs",
+      url: `${authStandIn}/health`,
+    },
+    {
+      command: "npx vite dashboard --port 5174 --strictPort --mode e2e",
       url: dashboard,
-      env: { BACKEND_URL: backend },
+      env: {
+        BACKEND_URL: backend,
+        VITE_SUPABASE_URL: authStandIn,
+        VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_e2e",
+      },
     },
   ],
 });

@@ -4,6 +4,7 @@ from langchain_core.runnables import RunnableConfig
 
 from agent import dispatcher, graph, main, service
 from agent.tests.stubs import decides, decision, per_claim, reads, stub
+from backend.tests.sign_in import as_handler
 
 
 def claim(client, claim_id="CLM-1001"):
@@ -16,9 +17,9 @@ def held(client):
     return main.work("CLM-1001", None, model)
 
 
-def sign_off(client, handler_id="HND-01"):
+def sign_off(client):
     return client.post(
-        "/api/claims/CLM-1001/sign-off", json={"handler_id": handler_id}
+        "/api/claims/CLM-1001/sign-off", headers=as_handler("dana")
     ).json()
 
 

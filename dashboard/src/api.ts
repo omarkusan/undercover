@@ -1,3 +1,5 @@
+import { accessToken } from "./supabase";
+
 export type ClaimStatus =
   | "waiting"
   | "in_progress"
@@ -78,6 +80,10 @@ export interface Handler {
   name: string;
   role: string;
   can_approve_over_limit: boolean;
+}
+
+export interface SignedInHandler extends Handler {
+  email: string;
 }
 
 export interface Step {
@@ -184,14 +190,29 @@ export interface Instructions {
   text: string;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
+/** An answer from the backend that isn't a success, with its status. */
+export class Refusal extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** Ask the backend, sending the signed-in handler's token with every request. */
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = await accessToken();
+  const headers = new Headers(init.headers);
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(path, { ...init, headers });
   if (!response.ok) {
     const { detail } = (await response.json()) as { detail: unknown };
-    throw new Error(
+    throw new Refusal(
       typeof detail === "string"
         ? detail
         : `${path} answered ${String(response.status)}`,
+      response.status,
     );
   }
   return (await response.json()) as T;
@@ -212,6 +233,7 @@ export const api = {
   policy: (policyId: string) => request<Policy>(`/api/policies/${policyId}`),
   history: (customerId: string) =>
     request<PreviousClaim[]>(`/api/customers/${customerId}/claims`),
+  me: () => request<SignedInHandler>("/api/me"),
   handlers: () => request<Handler[]>("/api/handlers"),
   instructions: () => request<Instructions[]>("/api/instructions"),
   latestDispatch: () => request<Dispatch | null>("/api/dispatches/latest"),
@@ -226,6 +248,6 @@ export const api = {
       claim_set: claimSet,
       tiny,
     }),
-  signOff: (claimId: string, handlerId: string) =>
-    post<Claim>(`/api/claims/${claimId}/sign-off`, { handler_id: handlerId }),
+  signOff: (claimId: string) =>
+    request<Claim>(`/api/claims/${claimId}/sign-off`, { method: "POST" }),
 };
