@@ -7,6 +7,15 @@ export const EMAILS = {
   marcus: "marcus.oyelaran@undercover.example",
 };
 export type HandlerName = keyof typeof EMAILS;
+const NAMES: Record<HandlerName, string> = {
+  dana: "Dana Whitfield",
+  marcus: "Marcus Oyelaran",
+};
+
+/** The signed-in handler's profile button, which opens their menu. */
+export function profile(page: Page, name: HandlerName = "dana") {
+  return page.getByRole("button", { name: NAMES[name] });
+}
 
 /** Sign in to the dashboard as a handler, through the sign-in page. */
 export async function signIn(page: Page, name: HandlerName = "dana") {
@@ -14,7 +23,13 @@ export async function signIn(page: Page, name: HandlerName = "dana") {
   await page.getByLabel("Email address").fill(EMAILS[name]);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(profile(page, name)).toBeVisible();
+}
+
+/** Open the Settings page from the handler's profile menu. */
+export async function openSettings(page: Page, name: HandlerName = "dana") {
+  await profile(page, name).click();
+  await page.getByRole("link", { name: "Settings" }).click();
 }
 
 /** The headers of a request from a signed-in handler, for the backend's API. */

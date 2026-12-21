@@ -94,6 +94,9 @@ it("follows the address to the configuration, a version and the settings", async
   expect(
     await screen.findByRole("heading", { name: "Settings", level: 1 }),
   ).toBeDefined();
+  const main = screen.getByRole("navigation", { name: "Main" });
+  expect(main.querySelector("[aria-current]")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Dana Whitfield" }));
   expect(
     screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current"),
   ).toBe("page");
@@ -137,10 +140,12 @@ it("follows the address to the scoreboard and an evaluation", async () => {
   expect(scoreboard.getAttribute("aria-current")).toBe("page");
 });
 
-it("shows who is signed in, and signs out to the sign-in page", async () => {
+it("shows who is signed in, and signs out from their menu", async () => {
   stubApi({ "/api/claims": [waitingClaim] });
   render(<App />);
-  expect(await screen.findByText("Dana Whitfield,")).toBeDefined();
+  const profile = await screen.findByRole("button", { name: "Dana Whitfield" });
+  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+  fireEvent.click(profile);
   expect(screen.getByText("Senior Claims Handler")).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   expect(await screen.findByRole("heading", { name: "Sign in" })).toBeDefined();

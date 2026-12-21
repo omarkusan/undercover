@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { asHandler, EMAILS, signIn } from "./sign-in";
+import { asHandler, EMAILS, profile, signIn } from "./sign-in";
 
 test("a handler signs in and out, and nothing shows until they sign in", async ({
   page,
@@ -17,11 +17,9 @@ test("a handler signs in and out, and nothing shows until they sign in", async (
   );
 
   await signIn(page);
-  await expect(page.getByRole("banner")).toContainText(
-    "Dana Whitfield, Senior Claims Handler",
-  );
   await page.reload();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await profile(page).click();
+  await expect(page.getByRole("banner")).toContainText("Senior Claims Handler");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });

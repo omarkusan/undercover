@@ -8,8 +8,9 @@ import { QueuePage } from "./QueuePage";
 import { ScoreboardPage } from "./ScoreboardPage";
 import { SettingsPage } from "./SettingsPage";
 import { HandlerContext } from "./handler";
+import { ProfileMenu, SETTINGS, SignOutButton } from "./ProfileMenu";
 import { SignInPage } from "./SignInPage";
-import { onSignInChange, signOut } from "./supabase";
+import { onSignInChange } from "./supabase";
 import { useData } from "./useData";
 
 function subscribe(onChange: () => void) {
@@ -39,7 +40,7 @@ function Page({ hash }: Readonly<{ hash: string }>) {
     );
   const round = /^#\/improvement(?:\/([\w-]+))?$/.exec(hash);
   if (round) return <ImprovementPage selected={round[1]} />;
-  if (hash === "#/settings") return <SettingsPage />;
+  if (hash === SETTINGS) return <SettingsPage />;
   return <QueuePage />;
 }
 
@@ -48,11 +49,12 @@ const SECTIONS = [
   ["#/scoreboard", "Scoreboard"],
   ["#/improvement", "Improvement"],
   ["#/configuration", "Configuration"],
-  ["#/settings", "Settings"],
 ] as const;
 
-/** The section of the dashboard a page belongs to, for the navigation. */
+/** The section of the dashboard a page belongs to, for the navigation and the
+ * profile menu, which holds the settings. */
 function section(hash: string): string {
+  if (hash === SETTINGS) return SETTINGS;
   const found = SECTIONS.find(
     ([href]) => href !== "#/" && hash.startsWith(href),
   );
@@ -76,20 +78,6 @@ function useSignedInEmail() {
   const [email, setEmail] = useState<string | null>();
   useEffect(() => onSignInChange(setEmail), []);
   return email;
-}
-
-function SignOutButton() {
-  return (
-    <button
-      type="button"
-      className="secondary"
-      onClick={() => {
-        void signOut();
-      }}
-    >
-      Sign out
-    </button>
-  );
 }
 
 function Dashboard() {
@@ -127,12 +115,7 @@ function Dashboard() {
             </NavLink>
           ))}
         </nav>
-        <div className="who">
-          <span>
-            {handler.name}, <span className="muted">{handler.role}</span>
-          </span>
-          <SignOutButton />
-        </div>
+        <ProfileMenu handler={handler} current={on === SETTINGS} />
       </header>
       <main>
         <Page hash={hash} />

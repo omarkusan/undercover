@@ -704,13 +704,140 @@ pre.instructions {
   .masthead {
     flex-wrap: wrap;
   }
+
+  .profile {
+    margin-left: auto;
+  }
 }
 
-.who {
+/* The signed-in handler's profile button and its menu. */
+.profile {
+  position: relative;
+}
+
+.profile-button {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  padding: 4px 12px 4px 4px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.profile-button:hover,
+.profile-button[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--sea-green) 10%, transparent);
+}
+
+.profile-button.current {
+  background: color-mix(in srgb, var(--sea-green) 18%, transparent);
+  color: var(--heading);
+}
+
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--sea-green);
+  color: var(--midnight);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.caret {
+  width: 7px;
+  height: 7px;
+  margin: 0 2px 3px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.profile-button[aria-expanded="true"] .caret {
+  margin: 3px 2px 0;
+  transform: rotate(225deg);
+}
+
+.profile-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  min-width: 280px;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgb(7 59 76 / 0.18);
+}
+
+.profile-menu[hidden] {
+  display: none;
+}
+
+.profile-menu:focus {
+  outline: none;
+}
+
+.profile-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  margin-bottom: 6px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--page);
   font-size: 0.9rem;
+}
+
+.profile-card .avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 0.95rem;
+}
+
+.profile-card p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile-name {
+  font-weight: 600;
+}
+
+.profile-card .profile-authority {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.menu-item {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+}
+
+.menu-item:hover {
+  background: color-mix(in srgb, var(--sea-green) 10%, transparent);
+}
+
+.menu-item[aria-current="page"] {
+  background: color-mix(in srgb, var(--sea-green) 18%, transparent);
+  color: var(--heading);
 }
 
 main.sign-in {

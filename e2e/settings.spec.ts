@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { signIn } from "./sign-in";
+import { openSettings, profile, signIn } from "./sign-in";
 
 test("a senior handler changes a setting through the dialog", async ({
   page,
 }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   const rounds = page.getByRole("table", { name: "Rounds of improvement" });
   await expect(rounds).toContainText("$0.50");
   await expect(
@@ -32,7 +32,7 @@ test("Marcus sees the settings read only, with the reason", async ({
   page,
 }) => {
   await signIn(page, "marcus");
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page, "marcus");
   await expect(
     page.getByText(
       "only a handler who can sign off payouts over the limit can change them, and Marcus Oyelaran can't.",
@@ -51,14 +51,14 @@ test("the appearance switch changes the page, and is remembered", async ({
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await signIn(page);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await openSettings(page);
   const background = () =>
     page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   expect(await background()).toBe("rgb(240, 244, 245)");
   await page.getByLabel("Dark").check();
   expect(await background()).toBe("rgb(4, 35, 46)");
   await page.reload();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(profile(page)).toBeVisible();
   expect(await background()).toBe("rgb(4, 35, 46)");
 
   await page.emulateMedia({ colorScheme: "dark" });
