@@ -27,3 +27,13 @@ export function RunStatusChip({ status }: Readonly<{ status: RunStatus }>) {
     </span>
   );
 }
+
+export type Tone = "green" | "yellow" | "orange" | "blue" | "red";
+
+/** A status shown with a color and a word. */
+export function Chip({
+  tone,
+  children,
+}: Readonly<{ tone: Tone; children: string }>) {
+  return <span className={`status tone-${tone}`}>{children}</span>;
+}

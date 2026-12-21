@@ -3,19 +3,26 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 from sqlalchemy import Connection, RowMapping, Table, func, insert, select, update
 
-from backend import agent_service, auth, db, documents, evaluations, payout, scoring
+from backend import (
+    agent_service,
+    auth,
+    db,
+    documents,
+    evaluations,
+    payout,
+    scoring,
+    settings,
+    versions,
+)
 
 Database = Annotated[Connection, Depends(db.database, scope="function")]
-INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
-AGENT_PARTS = [("claim", "Working a claim")]
-MAX_CLAIM_AGENTS = 25
+MAX_CLAIM_AGENTS = settings.MAX_CLAIM_AGENTS
 MAX_ATTEMPTS = 2
 STATES = {
     "waiting": "waiting",
@@ -156,7 +163,8 @@ class NewRun(BaseModel):
     run_id: str = Field(min_length=1)
     max_concurrency: int = Field(ge=1, le=MAX_CLAIM_AGENTS)
     model: str = Field(min_length=1)
-    reasoning_effort: Literal["low", "none"]
+    reasoning_effort: str = Field(min_length=1)
+    config_version: int = Field(ge=1)
 
 
 class NewDispatch(NewRun):
@@ -232,12 +240,12 @@ def same_decision(claim: dict[str, Any], decision: Decision) -> bool:
     )
 
 
-def status_after(decision: Decision) -> str:
+def status_after(decision: Decision, limit: float) -> str:
     """An approval stays in progress until it's paid, after a sign-off if over the
     limit. A decline or a referral leaves nothing more to do."""
     if decision.decision != "approve":
         return "decided"
-    if decision.payout > payout.APPROVAL_LIMIT:
+    if decision.payout > limit:
         return "waiting_for_sign_off"
     return "in_progress"
 
@@ -278,7 +286,11 @@ def calculate_payout(
     """Work out the payout on an approved claim with UnderCover's payout rules."""
     policy = get_policy(policy_id, connection)
     return payout.work_out_payout(
-        policy, claim.benefit, claim.lines, claim.paid_by_others
+        policy,
+        claim.benefit,
+        claim.lines,
+        claim.paid_by_others,
+        settings.approval_limit(connection),
     )
 
 
@@ -304,16 +316,49 @@ def list_handlers(connection: Database) -> list[dict[str, Any]]:
     return [{key: handler[key] for key in HANDLER} for handler in rows]
 
 
-@app.get("/api/instructions", operation_id="get_instructions")
-def get_instructions() -> list[dict[str, str]]:
-    """Get the instructions for each part of the agent, exactly as it receives them."""
-    parts = []
-    for name, title in AGENT_PARTS:
-        text = (INSTRUCTIONS / f"{name}.md").read_text(encoding="utf-8")
-        if name == "claim":
-            text += documents.contents()
-        parts.append({"name": name, "title": title, "text": text})
-    return parts
+@app.get("/api/settings", operation_id="get_settings")
+def get_settings(connection: Database) -> dict[str, Any]:
+    """Get the settings, who last changed each one, and the models allowed."""
+    return {
+        "values": settings.current(connection).model_dump(),
+        "changes": settings.last_changes(connection),
+        "models_allowed": settings.models_allowed(),
+    }
+
+
+@app.put("/api/settings", operation_id="change_settings")
+def change_settings(
+    new: settings.Settings,
+    handler: Annotated[dict[str, Any], Depends(auth.senior("change a setting"))],
+    connection: Database,
+) -> dict[str, Any]:
+    """Change the settings, recording who changed each one and when."""
+    settings.change(connection, new, handler["handler_id"])
+    return get_settings(connection)
+
+
+@app.get("/api/configuration/versions", operation_id="list_versions")
+def list_versions(connection: Database) -> list[dict[str, Any]]:
+    """List the claim agent's configuration versions, newest first, with their diffs."""
+    return versions.configurations(connection, {})
+
+
+@app.get("/api/configuration/versions/{number}/agent", operation_id="get_agent_version")
+def get_agent_version(number: int, connection: Database) -> dict[str, Any]:
+    """Get a version as the claim agent receives it, with its model and no scores."""
+    return versions.for_the_agent(connection, number)
+
+
+@app.get("/api/configuration/current/agent", operation_id="get_current_version")
+def get_current_version(connection: Database) -> dict[str, Any]:
+    """Get the current version as the claim agent receives it, with no scores."""
+    return versions.for_the_agent(connection, versions.current_number(connection))
+
+
+@app.get("/api/recipes", operation_id="list_recipes")
+def list_recipes(connection: Database) -> list[dict[str, Any]]:
+    """List the versions of the improver's recipe, newest first, with their diffs."""
+    return versions.recipes(connection)
 
 
 @app.get("/api/documents/{document}/sections/{section}", operation_id="get_section")
@@ -446,10 +491,12 @@ def decide_claim(
         )
     if claim["status"] != "in_progress":
         raise refuse(f"{claim_id} is {STATES[claim['status']]}, so it can't be decided")
+    limit = settings.approval_limit(connection)
     update_claim(
         connection,
         claim_id,
-        status=status_after(decision),
+        status=status_after(decision, limit),
+        approval_limit=limit,
         decision=decision.decision,
         payout=decision.payout,
         reasons=decision.reasons,
@@ -473,7 +520,7 @@ def pay_claim(claim_id: str, payment: Payment, connection: Database) -> dict[str
         raise refuse(
             f"The payment must be the approved payout of {money(claim['payout'])}"
         )
-    limit = payout.APPROVAL_LIMIT
+    limit = claim["approval_limit"]
     if claim["payout"] > limit and claim["signed_off_by"] is None:
         raise refuse(
             f"A payment over {money(limit)} needs a handler's sign-off, "
@@ -505,7 +552,7 @@ def sign_off_claim(
         raise HTTPException(
             403,
             f"{handler['name']} can't sign off payouts over "
-            f"{money(payout.APPROVAL_LIMIT)}",
+            f"{money(claim['approval_limit'])}",
         )
     update_claim(
         connection,
@@ -611,6 +658,7 @@ def record_run(connection: Connection, kind: str, new: NewRun, **values: Any) ->
         select(db.runs.c.run_id).where(db.runs.c.run_id == new.run_id)
     ).first():
         raise refuse(f"Run {new.run_id} has already started")
+    versions.find(connection, db.config_versions, new.config_version)
     row = connection.execute(
         insert(db.runs)
         .values(
@@ -620,6 +668,7 @@ def record_run(connection: Connection, kind: str, new: NewRun, **values: Any) ->
             max_concurrency=new.max_concurrency,
             model=new.model,
             reasoning_effort=new.reasoning_effort,
+            config_version=new.config_version,
             started_at=now(),
             **values,
         )
@@ -751,6 +800,13 @@ def get_evaluation(run_id: str, connection: Database) -> dict[str, Any]:
     return evaluation_report(
         connection, dict(found(run.first(), f"Evaluation {run_id}"))
     )
+
+
+@app.get("/api/runs/{run_id}/agent", operation_id="get_run_version")
+def get_run_version(run_id: str, connection: Database) -> dict[str, Any]:
+    """Get the version a run uses, as the claim agent receives it, with no scores."""
+    run = find_run(connection, run_id)
+    return versions.for_the_agent(connection, run["config_version"])
 
 
 @app.post("/api/runs/stop-running", operation_id="stop_running_runs")

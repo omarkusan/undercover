@@ -27,6 +27,7 @@ class Dispatch(TypedDict):
     max_concurrency: int
     claim_set: str | None
     tiny: bool
+    version: int | None
     claims: list[str]
     lines: Annotated[list[str], operator.add]
 
@@ -39,14 +40,17 @@ class Job(TypedDict):
 
 
 def list_claims(state: Dispatch) -> dict[str, Any]:
-    """The claims to work, recorded with the run and its settings: the queue's for
-    a dispatch, or an evaluation's own copies."""
-    model, effort = main.model_settings()
+    """The claims to work, recorded with the run, its settings and the version of
+    the configuration it uses: the queue's for a dispatch, or an evaluation's own
+    copies. A run uses the current version unless it's given one."""
+    config = configuration(state["version"])
+    model, effort = main.model_settings(config)
     run = {
         "run_id": state["run_id"],
         "max_concurrency": state["max_concurrency"],
         "model": model,
         "reasoning_effort": effort,
+        "config_version": config["number"],
     }
     if state["claim_set"] is None:
         return {"claims": queue_claims(run)}
@@ -56,6 +60,17 @@ def list_claims(state: Dispatch) -> dict[str, Any]:
             json=run | {"claim_set": state["claim_set"], "tiny": state["tiny"]},
         )
     return {"claims": response.raise_for_status().json()["claim_ids"]}
+
+
+def configuration(number: int | None) -> dict[str, Any]:
+    """A version of the configuration, or the current one."""
+    path = (
+        f"/api/configuration/versions/{number}/agent"
+        if number
+        else "/api/configuration/current/agent"
+    )
+    with tools.backend() as client:
+        return client.get(path).raise_for_status().json()
 
 
 def queue_claims(run: dict[str, Any]) -> list[str]:
@@ -144,19 +159,29 @@ def dispatch(run_id: str, n: int) -> list[str]:
     return run(run_id, n, None, tiny=False)
 
 
-def evaluate(run_id: str, n: int, claim_set: str, tiny: bool) -> list[str]:
+def evaluate(
+    run_id: str, n: int, claim_set: str, tiny: bool, version: int | None = None
+) -> list[str]:
     """Work copies of a labelled set's claims, or of its five tiny ones, n at once,
-    and return each copy's line."""
-    return run(run_id, n, claim_set, tiny)
+    on a version of the configuration or the current one, and return each copy's
+    line."""
+    return run(run_id, n, claim_set, tiny, version)
 
 
-def run(run_id: str, n: int, claim_set: str | None, tiny: bool) -> list[str]:
+def run(
+    run_id: str,
+    n: int,
+    claim_set: str | None,
+    tiny: bool,
+    version: int | None = None,
+) -> list[str]:
     """Run the dispatcher. If it fails itself, the run is marked stopped."""
     start = Dispatch(
         run_id=run_id,
         max_concurrency=n,
         claim_set=claim_set,
         tiny=tiny,
+        version=version,
         claims=[],
         lines=[],
     )

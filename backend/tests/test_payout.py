@@ -1,4 +1,4 @@
-from backend import payout
+from backend.tests.sign_in import change_settings
 
 
 def line(description, amount, kind="item", quantity=1):
@@ -58,16 +58,16 @@ def test_a_payout_over_the_limit_needs_a_sign_off(client):
     assert within["needs_sign_off"] is False
 
 
-def test_the_sign_off_follows_the_limit_in_our_settings(client, monkeypatch):
-    monkeypatch.setattr(payout, "APPROVAL_LIMIT", 2000.0)
+def test_the_sign_off_follows_the_limit_in_our_settings(client):
+    assert change_settings(client, approval_limit=2000.0).status_code == 200
     bill = [line("Hospital bill", 1200.0, kind="expense")]
     result = calculate(client, "emergency_medical", bill).json()
     assert result["payout"] == 1150.0
     assert result["needs_sign_off"] is False
 
 
-def test_the_limit_comes_from_our_settings():
-    assert payout.APPROVAL_LIMIT == 1000.0
+def test_the_limit_starts_from_our_company_record(client):
+    assert client.get("/api/settings").json()["values"]["approval_limit"] == 1000.0
 
 
 def test_a_trip_cancellation_is_capped_at_the_trip_cost(client):

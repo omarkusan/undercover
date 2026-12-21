@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { firstVersion, secondVersion, settings } from "./configuration.testing";
 import { evaluation, finishedSummary } from "./scoreboard.testing";
 import { signInAs } from "./supabase.testing";
 import {
@@ -44,31 +45,52 @@ it("opens on the queue", async () => {
   expect(queue.getAttribute("aria-current")).toBe("page");
 });
 
-it("follows the address to a claim and to the instructions", async () => {
-  stubApi({
-    "/api/claims": [waitingClaim],
-    "/api/instructions": [
-      { name: "claim", title: "Working a claim", text: "You are the agent." },
-    ],
-    ...claimRoutes(fullClaim, steps),
-  });
-  render(<App />);
+function go(hash: string) {
   act(() => {
-    window.location.hash = "#/claims/CLM-1002";
+    window.location.hash = hash;
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   });
+}
+
+it("follows the address to a claim", async () => {
+  stubApi({ "/api/claims": [waitingClaim], ...claimRoutes(fullClaim, steps) });
+  render(<App />);
+  go("#/claims/CLM-1002");
   expect(
     await screen.findByRole("heading", { name: "CLM-1002" }),
   ).toBeDefined();
-  act(() => {
-    window.location.hash = "#/instructions";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  const queue = screen.getByRole("link", { name: "Queue" });
+  expect(queue.getAttribute("aria-current")).toBe("page");
+});
+
+it("follows the address to the configuration, a version and the settings", async () => {
+  stubApi({
+    "/api/claims": [waitingClaim],
+    "/api/configuration/versions": [secondVersion, firstVersion],
+    "/api/settings": settings,
   });
+  render(<App />);
+  go("#/configuration");
   expect(
-    await screen.findByRole("heading", { name: "The agent's instructions" }),
+    await screen.findByRole("heading", { name: "Configuration", level: 1 }),
   ).toBeDefined();
-  const instructions = screen.getByRole("link", { name: "Instructions" });
-  expect(instructions.getAttribute("aria-current")).toBe("page");
+  expect(
+    await screen.findByRole("region", { name: "Version 2" }),
+  ).toBeDefined();
+  const configuration = screen.getByRole("link", { name: "Configuration" });
+  expect(configuration.getAttribute("aria-current")).toBe("page");
+  go("#/configuration/1");
+  expect(
+    await screen.findByRole("region", { name: "Version 1" }),
+  ).toBeDefined();
+  expect(configuration.getAttribute("aria-current")).toBe("page");
+  go("#/settings");
+  expect(
+    await screen.findByRole("heading", { name: "Settings", level: 1 }),
+  ).toBeDefined();
+  expect(
+    screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current"),
+  ).toBe("page");
 });
 
 it("follows the address to the scoreboard and an evaluation", async () => {
@@ -77,19 +99,13 @@ it("follows the address to the scoreboard and an evaluation", async () => {
     "/api/evaluations/evaluation-1a2b3c4d": evaluation,
   });
   render(<App />);
-  act(() => {
-    window.location.hash = "#/scoreboard";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-  });
+  go("#/scoreboard");
   expect(
     await screen.findByRole("heading", { name: "Scoreboard" }),
   ).toBeDefined();
   const scoreboard = screen.getByRole("link", { name: "Scoreboard" });
   expect(scoreboard.getAttribute("aria-current")).toBe("page");
-  act(() => {
-    window.location.hash = "#/scoreboard/evaluation-1a2b3c4d";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-  });
+  go("#/scoreboard/evaluation-1a2b3c4d");
   expect(
     await screen.findByRole("heading", { name: "evaluation-1a2b3c4d" }),
   ).toBeDefined();

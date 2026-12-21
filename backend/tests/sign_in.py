@@ -50,3 +50,9 @@ def as_handler(name: str = "dana", **kwargs) -> dict[str, str]:
 def stand_in_auth(monkeypatch):
     """Check sign-ins against the stand-in's key, never Supabase's."""
     monkeypatch.setattr(auth, "keys", Keys)
+
+
+def change_settings(client, handler: str = "dana", **changes):
+    """Change some of the settings through the API, as a handler: dana by default."""
+    values = client.get("/api/settings").json()["values"] | changes
+    return client.put("/api/settings", json=values, headers=as_handler(handler))

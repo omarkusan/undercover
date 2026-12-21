@@ -4,6 +4,7 @@ from langchain_core.messages import AIMessage
 from sqlalchemy import select
 
 from agent import main
+from agent.tests.conftest import recorded_run
 from agent.tests.stubs import call, decision, priced, reads, stub
 from backend import db
 from backend.tests.sign_in import as_handler
@@ -35,6 +36,7 @@ def test_each_model_call_is_recorded_with_its_tokens_cost_and_run(client):
         priced(decision("decline", 0), 1400, 120, 0.0019),
         priced(AIMessage(content="Declined."), 1600, 30, 0.0015),
     )
+    recorded_run(client)
     main.work("CLM-1001", "dispatch-1", model)
     calls = recorded(db.model_calls)
     assert [(c["input_tokens"], c["output_tokens"], c["cost"]) for c in calls] == [
@@ -60,6 +62,7 @@ def test_time_is_recorded_with_its_run_and_leaves_out_the_wait_for_a_sign_off(
     clock = Clock()
     monkeypatch.setattr(main, "now", clock)
     model = stub(*reads(), decision("approve", 1250.0), AIMessage(content="Held."))
+    recorded_run(client)
     main.work("CLM-1001", "dispatch-1", model)
     assert client.get("/api/claims/CLM-1001").json()["status"] == (
         "waiting_for_sign_off"
@@ -68,7 +71,7 @@ def test_time_is_recorded_with_its_run_and_leaves_out_the_wait_for_a_sign_off(
     assert held["run_id"] == "dispatch-1"
 
     clock.wait(days=2)
-    monkeypatch.setattr(main, "model", stub)
+    monkeypatch.setattr(main, "model", lambda _config: stub())
     client.post("/api/claims/CLM-1001/sign-off", headers=as_handler())
     assert client.get("/api/claims/CLM-1001").json()["paid_amount"] == 1250.0
 
@@ -88,6 +91,7 @@ def test_a_failed_attempt_still_has_its_calls_and_time_recorded(client):
         priced(call("get_policy", policy_id="POL-2001"), 1200, 40, 0.002),
         *[TimeoutError("The model took too long.")] * 4,
     )
+    recorded_run(client)
     line = main.work("CLM-1001", "dispatch-1", model)
     assert line.endswith("Back in the queue for another try.")
     calls = recorded(db.model_calls)

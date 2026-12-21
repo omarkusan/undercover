@@ -32,6 +32,7 @@ def create(client, claim_set="evaluation", tiny=False, run_id="evaluation-1"):
             "max_concurrency": 5,
             "model": "openai/gpt-6-luna",
             "reasoning_effort": "low",
+            "config_version": 1,
             "claim_set": claim_set,
             "tiny": tiny,
         },

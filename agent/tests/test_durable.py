@@ -117,6 +117,7 @@ def test_a_claim_stopped_partway_in_one_dispatch_is_carried_on_by_the_next(
             "max_concurrency": 3,
             "model": "openai/gpt-6-luna",
             "reasoning_effort": "low",
+            "config_version": 1,
             "claim_ids": ["CLM-1001", "CLM-1008"],
         },
     )
@@ -131,7 +132,7 @@ def test_a_claim_stopped_partway_in_one_dispatch_is_carried_on_by_the_next(
     client.post("/api/runs/stop-running")
 
     model = per_claim(CLM_1001=decides("CLM-1001"), CLM_1008=decides("CLM-1008"))
-    monkeypatch.setattr(main, "model", lambda: model)
+    monkeypatch.setattr(main, "model", lambda _config: model)
     dispatcher.dispatch("dispatch-2", 3)
 
     carried_on = claim(client)

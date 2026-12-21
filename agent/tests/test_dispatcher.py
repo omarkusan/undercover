@@ -25,7 +25,7 @@ def latest(client):
 
 def models(monkeypatch, **scripts):
     model = per_claim(**scripts)
-    monkeypatch.setattr(main, "model", lambda: model)
+    monkeypatch.setattr(main, "model", lambda _config: model)
     return model
 
 
@@ -278,6 +278,7 @@ def test_when_the_service_starts_a_run_left_running_is_marked_stopped(client, ca
             "max_concurrency": 3,
             "model": "openai/gpt-6-luna",
             "reasoning_effort": "low",
+            "config_version": 1,
             "claim_ids": [],
         },
     )

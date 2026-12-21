@@ -34,10 +34,9 @@ def test_an_unknown_section_or_document(client):
 
 
 def test_the_claim_instructions_end_with_the_contents_not_the_documents(client):
-    parts = client.get("/api/instructions").json()
-    claim = next(part for part in parts if part["name"] == "claim")
-    assert claim["title"] == "Working a claim"
-    assert claim["text"].startswith("# The UnderCover Agent: working a claim")
-    assert claim["text"].endswith(documents.contents())
-    assert "We start with the eligible amount of each item" not in claim["text"]
-    assert "Worked example 1." not in claim["text"]
+    version = client.get("/api/configuration/versions/1/agent").json()
+    text = version["instructions"]
+    assert text.startswith("# The UnderCover Agent: working a claim")
+    assert text.endswith(documents.contents())
+    assert "We start with the eligible amount of each item" not in text
+    assert "Worked example 1." not in text

@@ -11,6 +11,7 @@ def create(client, run_id="dispatch-1", claim_ids=CLAIMS, **values):
         "max_concurrency": 3,
         "model": "openai/gpt-6-luna",
         "reasoning_effort": "low",
+        "config_version": 1,
         "claim_ids": claim_ids,
     }
     return client.post("/api/dispatches", json=body | values)
@@ -96,8 +97,9 @@ def test_a_run_id_is_used_once(client):
     [
         {"max_concurrency": 0},
         {"max_concurrency": 26},
-        {"reasoning_effort": "high"},
+        {"reasoning_effort": ""},
         {"model": ""},
+        {"config_version": 0},
     ],
 )
 def test_a_dispatch_needs_valid_settings(client, values):
@@ -197,8 +199,8 @@ def test_the_summary_is_built_from_the_records_when_the_dispatch_ends(client):
     }
 
 
-def test_the_instructions_are_for_working_a_claim_only(client):
-    parts = client.get("/api/instructions").json()
-    assert [(part["name"], part["title"]) for part in parts] == [
-        ("claim", "Working a claim")
-    ]
+def test_a_dispatch_records_its_version_and_needs_one_that_exists(client):
+    assert create(client).json()["config_version"] == 1
+    response = create(client, "dispatch-2", config_version=2)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Version 2 not found"

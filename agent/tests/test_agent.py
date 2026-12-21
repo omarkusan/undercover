@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig, RunnableLambda
 
 from agent import graph, main, tools
+from agent.tests.conftest import recorded_run
 from agent.tests.stubs import call, decision, reads, stub, traced
 
 cli = importlib.import_module("agent.__main__")
@@ -92,8 +93,8 @@ def test_the_agent_works_from_the_instructions_the_backend_serves(client):
     model = stub(AIMessage(content="Done."))
     main.run("CLM-1001", "thread-1", None, model)
     system = model.received[0][0]
-    parts = client.get("/api/instructions").json()
-    instructions = next(part["text"] for part in parts if part["name"] == "claim")
+    current = client.get("/api/configuration/current/agent").json()
+    instructions = current["instructions"]
     assert system.type == "system"
     assert system.text == instructions
     assert "You are the UnderCover Agent." in instructions
@@ -154,18 +155,22 @@ def test_the_command_line_asks_for_a_claim(monkeypatch, capsys):
     assert worked == []
 
 
-def test_the_model_is_gpt_6_luna_with_low_effort_unless_model_name_is_set(
-    monkeypatch,
-):
+def test_the_model_comes_from_the_version_unless_model_name_is_set(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("MODEL_NAME", raising=False)
-    assert main.model().model_name == "openai/gpt-6-luna"
-    assert main.model().reasoning_effort == "low"
-    assert main.model_settings() == ("openai/gpt-6-luna", "low")
+    luna = {"model": "openai/gpt-6-luna", "reasoning_effort": "low"}
+    assert main.model(luna).model_name == "openai/gpt-6-luna"
+    assert main.model(luna).reasoning_effort == "low"
+    assert main.model_settings(luna) == ("openai/gpt-6-luna", "low")
+    none = {"model": "openai/gpt-6-luna", "reasoning_effort": "none"}
+    assert main.model(none).reasoning_effort == "none"
+    gemini = {"model": "google/gemini-3.5-flash-lite", "reasoning_effort": "minimal"}
+    assert main.model(gemini).model_name == "google/gemini-3.5-flash-lite"
+    assert main.model(gemini).reasoning_effort == "minimal"
     monkeypatch.setenv("MODEL_NAME", "openrouter/free")
-    assert main.model().model_name == "openrouter/free"
-    assert main.model().reasoning_effort is None
-    assert main.model_settings() == ("openrouter/free", "none")
+    assert main.model(luna).model_name == "openrouter/free"
+    assert main.model(luna).reasoning_effort is None
+    assert main.model_settings(luna) == ("openrouter/free", "default")
 
 
 def test_the_payout_tool_works_out_the_payout_through_the_backend(client):
@@ -222,6 +227,7 @@ def test_a_claim_worked_inside_another_run_keeps_its_session_and_tag(
     client, monkeypatch
 ):
     handlers = traced(monkeypatch)
+    recorded_run(client)
     outer = RunnableLambda(
         lambda _: main.run(
             "CLM-1001", "thread-1", "dispatch-1", stub(AIMessage(content="Done."))

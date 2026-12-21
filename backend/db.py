@@ -6,6 +6,7 @@ Supabase Postgres when DATABASE_URL is set, in a schema of its own; SQLite other
 import json
 import os
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,9 @@ from sqlalchemy import (
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 DATA = Path(__file__).resolve().parent.parent / "data"
+INSTRUCTIONS = Path(__file__).resolve().parent / "instructions"
+FIRST_MODEL = "openai/gpt-6-luna"
+FIRST_REASONING_EFFORT = "low"
 DEFAULT_PATH = Path(__file__).resolve().parent / "undercover.db"
 SCHEMA = "undercover"
 MAX_CONNECTIONS = 4
@@ -56,6 +60,7 @@ claims = Table(
     Column("paid_amount", Float),
     Column("paid_at", Text),
     Column("evaluation_id", Text),
+    Column("approval_limit", Float),
 )
 policies = Table(
     "policies",
@@ -119,6 +124,7 @@ runs = Table(
     Column("max_concurrency", Integer, nullable=False),
     Column("model", Text, nullable=False),
     Column("reasoning_effort", Text, nullable=False),
+    Column("config_version", Integer, nullable=False),
     Column("claim_set", Text),
     Column("tiny", Boolean),
     Column("started_at", Text, nullable=False),
@@ -131,6 +137,50 @@ run_claims = Table(
     Column("position", Integer, primary_key=True),
     Column("claim_id", Text, nullable=False),
     Column("copied_from", Text),
+)
+
+# The claim agent's configuration in versions: its instructions, model and
+# reasoning effort. A version is kept, rolled back, or still being tried (None).
+config_versions = Table(
+    "config_versions",
+    metadata,
+    Column("number", Integer, primary_key=True),
+    Column("instructions", Text, nullable=False),
+    Column("model", Text, nullable=False),
+    Column("reasoning_effort", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("proposed_by", Text, nullable=False),
+    Column("approved_by", Text),
+    Column("created_at", Text, nullable=False),
+    Column("round_id", Text),
+    Column("kept", Boolean),
+)
+recipe_versions = Table(
+    "recipe_versions",
+    metadata,
+    Column("number", Integer, primary_key=True),
+    Column("recipe", Text, nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("proposed_by", Text, nullable=False),
+    Column("approved_by", Text),
+    Column("created_at", Text, nullable=False),
+    Column("round_id", Text),
+)
+settings = Table(
+    "settings",
+    metadata,
+    Column("name", Text, primary_key=True),
+    Column("value", JSON, nullable=False),
+)
+setting_changes = Table(
+    "setting_changes",
+    metadata,
+    Column("change_id", Integer, primary_key=True, autoincrement=True),
+    Column("name", Text, nullable=False),
+    Column("old_value", JSON, nullable=False),
+    Column("new_value", JSON, nullable=False),
+    Column("handler_id", Text, nullable=False),
+    Column("changed_at", Text, nullable=False),
 )
 
 # The answer key, which only seeding and the evaluations read. No claim
@@ -241,6 +291,41 @@ def decisions(claim_set: str, decisions_file: str) -> list[dict[str, Any]]:
     ]
 
 
+def starting_settings() -> dict[str, Any]:
+    """The settings as they start: the approval limit from data/company.json and
+    the improvement settings from data/improvement.json."""
+    limit = read("company.json")["payout_approval_limit"]
+    return {"approval_limit": limit} | read("improvement.json")
+
+
+def first_versions(connection: Connection) -> None:
+    """Version 1 of the configuration and of the recipe."""
+    seeded_at = datetime.now(UTC).isoformat(timespec="seconds")
+    first = {
+        "number": 1,
+        "proposed_by": "the claims team",
+        "approved_by": None,
+        "created_at": seeded_at,
+    }
+    connection.execute(
+        insert(config_versions).values(
+            **first,
+            instructions=(INSTRUCTIONS / "claim.md").read_text(encoding="utf-8"),
+            model=FIRST_MODEL,
+            reasoning_effort=FIRST_REASONING_EFFORT,
+            reason="The claim agent as it was built.",
+            kept=True,
+        )
+    )
+    connection.execute(
+        insert(recipe_versions).values(
+            **first,
+            recipe=(INSTRUCTIONS / "recipe.md").read_text(encoding="utf-8"),
+            reason="The first recipe, from our team's experiment.",
+        )
+    )
+
+
 def seed(connection: Connection) -> None:
     """Load the queue, policies, customers and handlers, with every claim waiting,
     and the answer key: the held-out claims and the handlers' decisions."""
@@ -262,6 +347,11 @@ def seed(connection: Connection) -> None:
             for row in records(read("handlers.json"), "handler_id")
         ],
     )
+    connection.execute(
+        insert(settings),
+        [{"name": name, "value": value} for name, value in starting_settings().items()],
+    )
+    first_versions(connection)
     connection.execute(
         insert(held_out_claims),
         records(without_status("evals/held_out_claims.json"), "claim_id"),

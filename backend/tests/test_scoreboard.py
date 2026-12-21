@@ -11,6 +11,7 @@ def create(client, run_id="evaluation-1", claim_set="evaluation", tiny=True):
             "max_concurrency": 5,
             "model": "openai/gpt-6-luna",
             "reasoning_effort": "low",
+            "config_version": 1,
             "claim_set": claim_set,
             "tiny": tiny,
         },
@@ -180,6 +181,7 @@ def test_only_an_evaluation_opens_on_the_scoreboard(client):
             "max_concurrency": 3,
             "model": "openai/gpt-6-luna",
             "reasoning_effort": "low",
+            "config_version": 1,
             "claim_ids": [],
         },
     )

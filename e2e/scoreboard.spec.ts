@@ -40,6 +40,7 @@ test("an evaluation played out through the API shows on the scoreboard", async (
       max_concurrency: 5,
       model: "openai/gpt-6-luna",
       reasoning_effort: "low",
+      config_version: 1,
       claim_set: "held_out",
       tiny: true,
     },

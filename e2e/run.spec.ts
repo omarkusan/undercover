@@ -34,6 +34,7 @@ test("the run panel shows a dispatch's claims as it goes, then its summary", asy
       max_concurrency: 2,
       model: "openai/gpt-6-luna",
       reasoning_effort: "low",
+      config_version: 1,
       claim_ids: ["CLM-1004", "CLM-1005"],
     },
   });

@@ -2,9 +2,10 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { api, Refusal } from "./api";
 import { ClaimPage } from "./ClaimPage";
 import { EvaluationPage } from "./EvaluationPage";
-import { InstructionsPage } from "./InstructionsPage";
+import { ConfigurationPage } from "./ConfigurationPage";
 import { QueuePage } from "./QueuePage";
 import { ScoreboardPage } from "./ScoreboardPage";
+import { SettingsPage } from "./SettingsPage";
 import { HandlerContext } from "./handler";
 import { SignInPage } from "./SignInPage";
 import { onSignInChange, signOut } from "./supabase";
@@ -28,16 +29,30 @@ function Page({ hash }: Readonly<{ hash: string }>) {
   if (evaluation)
     return <EvaluationPage key={evaluation[1]} runId={evaluation[1]} />;
   if (hash === "#/scoreboard") return <ScoreboardPage />;
-  if (hash === "#/instructions") return <InstructionsPage />;
+  const version = /^#\/configuration(?:\/(\d+))?$/.exec(hash);
+  if (version)
+    return (
+      <ConfigurationPage
+        selected={version[1] ? Number(version[1]) : undefined}
+      />
+    );
+  if (hash === "#/settings") return <SettingsPage />;
   return <QueuePage />;
 }
 
-type Section = "queue" | "scoreboard" | "instructions";
+const SECTIONS = [
+  ["#/", "Queue"],
+  ["#/scoreboard", "Scoreboard"],
+  ["#/configuration", "Configuration"],
+  ["#/settings", "Settings"],
+] as const;
 
-function section(hash: string): Section {
-  if (hash.startsWith("#/scoreboard")) return "scoreboard";
-  if (hash === "#/instructions") return "instructions";
-  return "queue";
+/** The section of the dashboard a page belongs to, for the navigation. */
+function section(hash: string): string {
+  const found = SECTIONS.find(
+    ([href]) => href !== "#/" && hash.startsWith(href),
+  );
+  return found ? found[0] : "#/";
 }
 
 function NavLink({
@@ -101,15 +116,11 @@ function Dashboard() {
           UnderCover <span className="tagline">Claims, straight through</span>
         </a>
         <nav aria-label="Main">
-          <NavLink href="#/" current={on === "queue"}>
-            Queue
-          </NavLink>
-          <NavLink href="#/scoreboard" current={on === "scoreboard"}>
-            Scoreboard
-          </NavLink>
-          <NavLink href="#/instructions" current={on === "instructions"}>
-            Instructions
-          </NavLink>
+          {SECTIONS.map(([href, label]) => (
+            <NavLink key={href} href={href} current={on === href}>
+              {label}
+            </NavLink>
+          ))}
         </nav>
         <div className="who">
           <span>

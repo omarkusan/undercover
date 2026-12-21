@@ -17,6 +17,7 @@ const running: Dispatch = {
   max_concurrency: 3,
   model: "openai/gpt-6-luna",
   reasoning_effort: "low",
+  config_version: 1,
   started_at: "2026-12-01T09:00:00+00:00",
   finished_at: null,
   claims: [

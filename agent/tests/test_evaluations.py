@@ -24,7 +24,7 @@ def run_status(run_id):
 
 def models(monkeypatch, **scripts):
     model = per_claim(**scripts)
-    monkeypatch.setattr(main, "model", lambda: model)
+    monkeypatch.setattr(main, "model", lambda _config: model)
     return model
 
 

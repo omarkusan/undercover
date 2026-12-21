@@ -108,3 +108,8 @@ export function reading(text: string): [string, string] {
   const at = text.indexOf("\n\n");
   return at === -1 ? [text, ""] : [text.slice(0, at), text.slice(at + 2)];
 }
+
+/** The judge's grade, from 0 for F to 3 for A, such as 2.15. */
+export function gradeScore(grade: number): string {
+  return grade.toFixed(2);
+}

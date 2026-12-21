@@ -104,6 +104,21 @@ def client(tmp_path, monkeypatch):
     return TestClient(app)
 
 
+def recorded_run(client, run_id="dispatch-1"):
+    """Record a dispatch, for a claim agent to work a claim in."""
+    client.post(
+        "/api/dispatches",
+        json={
+            "run_id": run_id,
+            "max_concurrency": 1,
+            "model": "openai/gpt-6-luna",
+            "reasoning_effort": "low",
+            "config_version": 1,
+            "claim_ids": [],
+        },
+    ).raise_for_status()
+
+
 @pytest.fixture
 def queue(client):
     """Leave only the claims given in the queue, as if the rest were decided, so

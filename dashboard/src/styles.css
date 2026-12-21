@@ -27,8 +27,25 @@
   background: var(--page);
 }
 
+/* Dark mode follows the computer, unless a handler picks light or dark on the
+ * Settings page, which sets data-theme on the page. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #04232e;
+  --panel: #000000;
+  --ink: var(--sea-mist);
+  --muted: #8eabb4;
+  --rule: #123844;
+  --link: #6cc9ea;
+  --heading: #62f0c9;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --page: #04232e;
     --panel: #000000;
     --ink: var(--sea-mist);
@@ -656,4 +673,250 @@ main.sign-in {
   padding: 10px 14px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--cerulean) 16%, transparent);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The top of every page. */
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.page-intro {
+  max-width: 72ch;
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+.page-actions {
+  display: flex;
+  gap: 8px;
+}
+
+button.secondary {
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+
+.loading,
+.empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.loading {
+  min-height: 6rem;
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.panel h3 {
+  margin: 16px 0 8px;
+  font-size: 1rem;
+}
+
+tr[aria-current="true"] td {
+  background: color-mix(in srgb, var(--cerulean) 10%, transparent);
+}
+
+.tone-green {
+  background: var(--sea-green);
+  color: var(--midnight);
+}
+
+.tone-yellow {
+  background: var(--marigold);
+  color: var(--midnight);
+}
+
+.tone-orange {
+  background: var(--coral);
+  color: var(--midnight);
+}
+
+.tone-blue {
+  background: var(--cerulean);
+  color: #ffffff;
+}
+
+.tone-red {
+  background: var(--raspberry);
+  color: #ffffff;
+}
+
+/* The dashboard's own dialog, for confirming a change. */
+.dialog {
+  width: min(560px, calc(100vw - 32px));
+  padding: 24px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--midnight) 55%, transparent);
+}
+
+.dialog h2 {
+  margin-bottom: 12px;
+}
+
+.dialog-body ul {
+  padding-left: 1.2em;
+}
+
+.dialog .alert {
+  margin-top: 12px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+/* What changed between two versions of a text. */
+.diff-figure {
+  margin: 16px 0 0;
+}
+
+.diff-figure figcaption {
+  margin-bottom: 6px;
+  font-size: 0.9rem;
+}
+
+.diff-scroll {
+  max-height: 32rem;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--page);
+}
+
+table.diff {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
+table.diff td {
+  padding: 1px 8px;
+  border: 0;
+  vertical-align: top;
+}
+
+.diff-number {
+  width: 3.5em;
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+
+.diff-sign {
+  width: 1.5em;
+  user-select: none;
+}
+
+.diff-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-added td {
+  background: color-mix(in srgb, var(--sea-green) 20%, transparent);
+}
+
+.diff-removed td {
+  background: color-mix(in srgb, var(--raspberry) 18%, transparent);
+}
+
+.diff-gap td {
+  padding: 4px 8px;
+  color: var(--muted);
+  font-family: var(--sans);
+  font-style: italic;
+}
+
+.instructions-details {
+  margin-top: 16px;
+}
+
+.instructions-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* The Settings page. */
+.settings-table th[scope="row"] {
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.settings-table tbody tr + tr th {
+  border-top: 1px solid var(--rule);
+}
+
+.settings-table td:last-child {
+  width: 30%;
+}
+
+.field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.field .unit {
+  width: 1ch;
+}
+
+.field input {
+  width: 8rem;
+  text-align: right;
+  font-family: var(--mono);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Words in a column of figures, such as "No scores yet". */
+.not-yet {
+  font-family: var(--sans);
+}
+
+.check input {
+  accent-color: var(--heading);
 }

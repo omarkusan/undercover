@@ -145,17 +145,17 @@ Reads stay open, because the claim agent reads claims without a sign-in until We
 
 **Success criteria**
 
-- [ ] `uv run pytest` passes, with tests that:
-  - [ ] Seeding makes version 1 of the configuration and of the recipe, and the settings with the lab's values, an approval limit of 1,000 and 25 agents at once.
-  - [ ] A dispatch and an evaluation each record the current version, and the claim agent's model and instructions come from that version (with a stub model that records what it was built with).
-  - [ ] `get_agent_version` holds no scores.
-  - [ ] After the approval limit changes to 1,500, an approval of $1,250.00 is decided straight through, while a claim approved for $1,250.00 before the change still needs a sign-off.
-  - [ ] `change_settings` records who and when, returns 401 without a sign-in, and returns 403 for Marcus Oyelaran with nothing changed.
-  - [ ] With `MODEL_NAME` set, runs record that model at `default`, and it's the only model allowed, at $0.
-- [ ] Vitest covers the Configuration page (versions and diff), the Settings page (editing for a senior handler, read only with the reason for anyone else, and the confirmation), the appearance switch and `Diff`. Coverage stays at least 80%.
-- [ ] `e2e/configuration.spec.ts` takes the place of `e2e/instructions.spec.ts`. `e2e/settings.spec.ts` changes a setting through the dialog and switches the theme, and the page background follows (`#04232E` in dark mode).
-- [ ] In the browser: the Configuration page shows version 1, and the Settings page shows the lab's values and the three models.
-- [ ] `npm run check` passes.
+- [x] `uv run pytest` passes, with tests that:
+  - [x] Seeding makes version 1 of the configuration and of the recipe, and the settings with the lab's values, an approval limit of 1,000 and 25 agents at once.
+  - [x] A dispatch and an evaluation each record the current version, and the claim agent's model and instructions come from that version (with a stub model that records what it was built with).
+  - [x] `get_agent_version` holds no scores.
+  - [x] After the approval limit changes to 1,500, an approval of $1,250.00 is decided straight through, while a claim approved for $1,250.00 before the change still needs a sign-off.
+  - [x] `change_settings` records who and when, returns 401 without a sign-in, and returns 403 for Marcus Oyelaran with nothing changed.
+  - [x] With `MODEL_NAME` set, runs record that model at `default`, and it's the only model allowed, at $0.
+- [x] Vitest covers the Configuration page (versions and diff), the Settings page (editing for a senior handler, read only with the reason for anyone else, and the confirmation), the appearance switch and `Diff`. Coverage stays at least 80%.
+- [x] `e2e/configuration.spec.ts` takes the place of `e2e/instructions.spec.ts`. `e2e/settings.spec.ts` changes a setting through the dialog and switches the theme, and the page background follows (`#04232E` in dark mode).
+- [x] In the browser: the Configuration page shows version 1, and the Settings page shows the lab's values and the three models.
+- [x] `npm run check` passes.
 
 ## Phase 3: The judge
 

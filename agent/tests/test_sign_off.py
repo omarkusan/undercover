@@ -26,7 +26,7 @@ def sign_off(client):
 def no_more_model_calls(monkeypatch):
     """A model the claim agent gets from now on, which must never be called."""
     model = stub()
-    monkeypatch.setattr(main, "model", lambda: model)
+    monkeypatch.setattr(main, "model", lambda _config: model)
     return model
 
 
@@ -85,7 +85,7 @@ def test_a_claim_signed_off_while_the_agent_was_away_is_paid_by_the_next_dispatc
     sign_off(client)
     assert claim(client)["paid_amount"] is None
     model = per_claim(CLM_1001=[], CLM_1008=decides("CLM-1008"))
-    monkeypatch.setattr(main, "model", lambda: model)
+    monkeypatch.setattr(main, "model", lambda _config: model)
     lines = dispatcher.dispatch("dispatch-1", 3)
     paid = claim(client)
     assert paid["status"] == "decided"

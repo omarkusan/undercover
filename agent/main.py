@@ -22,29 +22,40 @@ from pydantic import SecretStr
 from agent import graph, tools
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "openai/gpt-6-luna"
 MODEL_TIMEOUT = 60
+NO_REASONING_EFFORT = "default"
 
 # The claims this process is working, so no claim is worked twice at once.
 working: set[str] = set()
 working_lock = threading.Lock()
 
 
-def model_settings() -> tuple[str, str]:
-    """The model's name and its reasoning effort, low or none, for runs to record.
-    The model in MODEL_NAME runs with no reasoning effort set."""
+def version(run_id: str | None) -> dict[str, Any]:
+    """The version of the claim agent's configuration that a run uses, as the
+    backend serves it to the claim agent, or the current version with no run."""
+    path = f"/api/runs/{run_id}/agent" if run_id else "/api/configuration/current/agent"
+    with tools.backend() as client:
+        return client.get(path).raise_for_status().json()
+
+
+def model_settings(config: dict[str, Any]) -> tuple[str, str]:
+    """The model's name and reasoning effort that a version runs on, for runs to
+    record. With MODEL_NAME set, every version runs on that model, with no
+    reasoning effort set, which is recorded as default."""
     name = os.getenv("MODEL_NAME")
-    return (name, "none") if name else (DEFAULT_MODEL, "low")
+    if name:
+        return name, NO_REASONING_EFFORT
+    return config["model"], config["reasoning_effort"]
 
 
-def model() -> ChatOpenAI:
-    """Return the model named in MODEL_NAME, or GPT-6 Luna by default."""
-    name, effort = model_settings()
+def model(config: dict[str, Any]) -> ChatOpenAI:
+    """Return the model a version runs on, or the model named in MODEL_NAME."""
+    name, effort = model_settings(config)
     return ChatOpenAI(
         model=name,
         base_url=OPENROUTER_BASE_URL,
         api_key=SecretStr(os.environ["OPENROUTER_API_KEY"]),
-        reasoning_effort=None if effort == "none" else effort,
+        reasoning_effort=None if effort == NO_REASONING_EFFORT else effort,
         timeout=MODEL_TIMEOUT,
         max_retries=0,
     )
@@ -98,13 +109,6 @@ def report(client: httpx.Client, claim_id: str, thread_id: str, message: BaseMes
         ).raise_for_status()
 
 
-def instructions() -> str:
-    """The claim instructions, exactly as the backend serves them."""
-    with tools.backend() as client:
-        parts = client.get("/api/instructions").raise_for_status().json()
-    return next(part["text"] for part in parts if part["name"] == "claim")
-
-
 def record_work_time(
     claim_id: str, thread_id: str, run_id: str | None, started_at: datetime
 ) -> None:
@@ -133,8 +137,9 @@ def stream(
     run when the stream ends, however it ends, so a wait for a sign-off is never
     counted."""
     claim_graph = graph.build(graph.checkpointer())
+    config = version(run_id)
     context = graph.ClaimContext(
-        model=llm or model(), instructions=instructions(), run_id=run_id
+        model=llm or model(config), instructions=config["instructions"], run_id=run_id
     )
     reply = ""
     # The session and tags are set on every span, so they hold inside the

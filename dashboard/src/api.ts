@@ -124,7 +124,8 @@ export interface Dispatch {
   status: RunStatus;
   max_concurrency: number;
   model: string;
-  reasoning_effort: "low" | "none";
+  reasoning_effort: string;
+  config_version: number;
   started_at: string;
   finished_at: string | null;
   claims: RunClaim[];
@@ -158,7 +159,8 @@ interface EvaluationRun {
   tiny: boolean;
   max_concurrency: number;
   model: string;
-  reasoning_effort: "low" | "none";
+  reasoning_effort: string;
+  config_version: number;
   started_at: string;
   finished_at: string | null;
   seconds: number;
@@ -184,10 +186,98 @@ export interface Evaluation extends EvaluationRun {
   claims: ScoredClaim[];
 }
 
-export interface Instructions {
+export interface Objectives {
+  accuracy: number;
+  grade: number;
+}
+
+export interface Margins {
+  accuracy: number;
+  grade: number;
+  cost_per_claim: number;
+  seconds_per_claim: number;
+}
+
+export interface SettingValues {
+  approval_limit: number;
+  objectives: Objectives;
+  noise: Margins;
+  tolerance: Margins;
+  round_spending_limit: number;
+  round_claim_agents: number;
+}
+
+export type SettingName = keyof SettingValues;
+
+export interface AllowedModel {
+  model: string;
   name: string;
-  title: string;
-  text: string;
+  reasoning_efforts: string[];
+  price_per_million_tokens: { input: number; output: number };
+}
+
+export interface Settings {
+  values: SettingValues;
+  changes: Record<
+    SettingName,
+    { changed_by: string; changed_at: string } | null
+  >;
+  models_allowed: AllowedModel[];
+}
+
+export interface DiffLine {
+  kind: "same" | "added" | "removed" | "gap";
+  old?: number | null;
+  new?: number | null;
+  text?: string;
+  lines?: number;
+}
+
+export interface VersionScores {
+  accuracy: number;
+  grade: number | null;
+  cost_per_claim: number;
+  seconds_per_claim: number;
+  runs: number;
+}
+
+export interface ConfigVersion {
+  number: number;
+  instructions: string;
+  model: string;
+  reasoning_effort: string;
+  reason: string;
+  proposed_by: string;
+  approved_by: string | null;
+  created_at: string;
+  round_id: string | null;
+  kept: boolean | null;
+  current: boolean;
+  scores: {
+    evaluation: VersionScores | null;
+    held_out: VersionScores | null;
+  } | null;
+  before: { number: number; model: string; reasoning_effort: string } | null;
+  diff: DiffLine[];
+}
+
+export interface AgentVersion {
+  number: number;
+  model: string;
+  reasoning_effort: string;
+  instructions: string;
+}
+
+export interface RecipeVersion {
+  number: number;
+  recipe: string;
+  reason: string;
+  proposed_by: string;
+  approved_by: string | null;
+  created_at: string;
+  round_id: string | null;
+  current: boolean;
+  diff: DiffLine[];
 }
 
 /** An answer from the backend that isn't a success, with its status. */
@@ -218,12 +308,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
-function post<T>(path: string, body: object): Promise<T> {
+function send<T>(method: "POST" | "PUT", path: string, body: object) {
   return request<T>(path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+function post<T>(path: string, body: object): Promise<T> {
+  return send<T>("POST", path, body);
 }
 
 export const api = {
@@ -235,7 +329,15 @@ export const api = {
     request<PreviousClaim[]>(`/api/customers/${customerId}/claims`),
   me: () => request<SignedInHandler>("/api/me"),
   handlers: () => request<Handler[]>("/api/handlers"),
-  instructions: () => request<Instructions[]>("/api/instructions"),
+  settings: () => request<Settings>("/api/settings"),
+  changeSettings: (values: SettingValues) =>
+    send<Settings>("PUT", "/api/settings", values),
+  versions: () => request<ConfigVersion[]>("/api/configuration/versions"),
+  agentVersion: (number: number) =>
+    request<AgentVersion>(
+      `/api/configuration/versions/${String(number)}/agent`,
+    ),
+  recipes: () => request<RecipeVersion[]>("/api/recipes"),
   latestDispatch: () => request<Dispatch | null>("/api/dispatches/latest"),
   startDispatch: (claimAgents: number) =>
     post<Started>("/api/dispatches/start", { max_concurrency: claimAgents }),

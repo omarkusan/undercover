@@ -20,7 +20,6 @@ ELECTRONICS_PLUS_LIMIT = ADD_ONS["electronics_plus"]["electronics_per_item_limit
 CASH_LIMIT = 100.0
 HOTEL_NIGHT_LIMIT = 350.0
 MEALS_PER_TRAVELER_PER_DAY = 35.0
-APPROVAL_LIMIT: float = read("company.json")["payout_approval_limit"]
 
 Benefit = Literal[
     "trip_cancellation",
@@ -117,9 +116,14 @@ def benefit_maximum(policy: dict[str, Any], benefit: Benefit) -> float:
 
 
 def work_out_payout(
-    policy: dict[str, Any], benefit: Benefit, lines: list[Line], paid_by_others: float
+    policy: dict[str, Any],
+    benefit: Benefit,
+    lines: list[Line],
+    paid_by_others: float,
+    approval_limit: float,
 ) -> Payout:
-    """Work out the payout on an approved claim, following section 10 of the wording."""
+    """Work out the payout on an approved claim, following section 10 of the wording,
+    and whether it's over the approval limit and needs a handler's sign-off."""
     calculation = [
         eligible_amount(line, policy) for line in lines if line.kind != "cash"
     ]
@@ -159,5 +163,5 @@ def work_out_payout(
     return {
         "calculation": calculation,
         "payout": payout,
-        "needs_sign_off": payout > APPROVAL_LIMIT,
+        "needs_sign_off": payout > approval_limit,
     }

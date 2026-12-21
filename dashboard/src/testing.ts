@@ -23,10 +23,12 @@ function replyTo(routes: Record<string, unknown>, key: string): Reply {
   return found instanceof Reply ? found : new Reply(200, found);
 }
 
-/** Answer fetch from a table of paths, as the backend would. POSTs are keyed "POST /path". */
+/** Answer fetch from a table of paths, as the backend would. POSTs and PUTs are
+ * keyed "POST /path" and "PUT /path". */
 export function stubApi(routes: Record<string, unknown>) {
   const fetchMock = vi.fn((path: string, init?: RequestInit) => {
-    const key = init?.method === "POST" ? `POST ${path}` : path;
+    const method = init?.method ?? "GET";
+    const key = method === "GET" ? path : `${method} ${path}`;
     const reply = replyTo(routes, key);
     return Promise.resolve(
       new Response(JSON.stringify(reply.body), { status: reply.status }),
